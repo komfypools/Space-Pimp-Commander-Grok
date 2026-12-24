@@ -1,5 +1,5 @@
 name: Deploy playable preview
-# Trigger a fresh Pages build for the graphics and voxel benchmark updates.
+# Grok sandbox live site: https://komfypools.github.io/Space-Pimp-Commander-Grok/
 
 on:
   push:
@@ -37,18 +37,53 @@ jobs:
     steps:
       - name: Check out main
         uses: actions/checkout@v4
+
+      - name: Ensure GitHub Pages is enabled (Actions source)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          # Create Pages site with Actions as build type if missing.
+          code=$(curl -sS -o /tmp/pages.json -w "%{http_code}" \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${{ github.repository }}/pages" || true)
+          echo "GET /pages -> $code"
+          if [ "$code" = "404" ]; then
+            echo "Creating Pages site (build_type=workflow)..."
+            curl -sS -X POST \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              -H "Accept: application/vnd.github+json" \
+              -H "Content-Type: application/json" \
+              "https://api.github.com/repos/${{ github.repository }}/pages" \
+              -d '{"build_type":"workflow"}' | tee /tmp/pages-create.json
+          else
+            cat /tmp/pages.json
+            # Prefer Actions as source if currently branch-based
+            curl -sS -X PUT \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              -H "Accept: application/vnd.github+json" \
+              -H "Content-Type: application/json" \
+              "https://api.github.com/repos/${{ github.repository }}/pages" \
+              -d '{"build_type":"workflow"}' || true
+          fi
+
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 22
+
       - name: Install dependencies
         run: npm install
+
       - name: Build browser game
         run: npm run build
+
       - name: Configure Pages
         uses: actions/configure-pages@v5
         with:
           enablement: true
+
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
         with:
