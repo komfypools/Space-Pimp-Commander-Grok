@@ -1,3 +1,5 @@
+> **Grok sandbox.** Prefer this repo for Grok-led work. Shared upstream: https://github.com/komfypools/Space-Pimp-Commander
+
 # Space Pimp Commander
 
 A persistent, strange, multiplayer frontier civilization sandbox set on Pimpala.

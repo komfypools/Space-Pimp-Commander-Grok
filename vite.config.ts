@@ -2,7 +2,7 @@ import { defineConfig } from "vite";
 import { resolve } from "node:path";
 
 export default defineConfig({
-  base: "/Space-Pimp-Commander/",
+  base: "/Space-Pimp-Commander-Grok/",
   build: {
     rollupOptions: {
       input: {
