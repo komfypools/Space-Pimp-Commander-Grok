@@ -12,6 +12,7 @@ export default defineConfig({
         voxelVolume: resolve(process.cwd(), "voxel-volume.html"),
         graphicsFrontier: resolve(process.cwd(), "graphics-frontier.html"),
         combinedFrontier: resolve(process.cwd(), "combined-frontier.html"),
+        havokFrontier: resolve(process.cwd(), "havok-frontier.html"),
       },
     },
   },

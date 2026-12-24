@@ -16,6 +16,11 @@ The first criminal-frontier gameplay slice is wired into Booty Bay: a drivable K
 
 This is still an early environment integration, not the finished art direction or final asset library. Copperbluff Main Street is the preferred candidate for the long-term modular town kit; the current imported scene remains a rapid blockout. The Loose Goose loads a saloon facade with a bar, mirrored back-bar, card tables, chairs, piano, stove and spittoon. Its batwing doors animate and respond to E when approached. See [ASSET_PIPELINE.md](./ASSET_PIPELINE.md) and [ASSET_COMPARISON.md](./docs/ASSET_COMPARISON.md).
 
+## Graphics + physics benchmark
+
+- [Combined frontier](./combined-frontier.html) — voxel + HIGH scene / FX campaign
+- [Havok frontier](./havok-frontier.html) — HIGH graphics + Havok rigid debris (graphics and physics together)
+
 ## Graphics benchmark
 
 The separate [Graphics Frontier benchmark](./graphics-frontier.html) tests high-ceiling triangle throughput (up to 400M submitted triangle-equivalents), editable 3D voxel volumes, and a combined environment/effects scene. Run tiers progressively and save each JSON report. Extreme tiers may exceed mobile memory or GPU limits; stop a pass if the browser becomes unstable.

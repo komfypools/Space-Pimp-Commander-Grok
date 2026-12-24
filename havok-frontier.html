@@ -1,0 +1,415 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+  <meta name="theme-color" content="#101820" />
+  <title>SPC // HAVOK + HIGH GRAPHICS</title>
+  <style>
+    :root { color-scheme: dark; font: 14px system-ui; background: #0b1218; color: #e9f1ef; }
+    * { box-sizing: border-box; }
+    body { margin: 0; overflow: hidden; }
+    canvas { width: 100vw; height: 100dvh; display: block; touch-action: none; }
+    #panel {
+      position: fixed; z-index: 5; top: 10px; left: 10px;
+      width: min(440px, calc(100vw - 20px)); max-height: calc(100dvh - 20px);
+      overflow: auto; padding: 14px; border: 1px solid #52736a; border-radius: 14px;
+      background: #101b22ed; backdrop-filter: blur(14px);
+    }
+    h1 { font-size: 18px; margin: 4px 0; }
+    .tag { font-size: 10px; letter-spacing: .14em; color: #8ed5b6; }
+    p { font-size: 12px; color: #b1c2bd; line-height: 1.45; margin: 8px 0; }
+    .row { display: flex; gap: 6px; flex-wrap: wrap; margin: 8px 0; }
+    .row button { flex: 1; min-width: 110px; }
+    button {
+      background: #203b36; color: #f2fffa; border: 1px solid #64877c;
+      border-radius: 8px; padding: 9px 10px; font-size: 11px; font-weight: 700;
+    }
+    button.primary { background: #17634b; border-color: #80d2ac; }
+    button:disabled { opacity: .35; }
+    .grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; margin: 10px 0; }
+    .metric { background: #1b2b31; padding: 7px; border-radius: 7px; }
+    .metric small { display: block; font-size: 9px; color: #91aaa3; letter-spacing: .08em; }
+    .metric b { font-size: 15px; font-variant-numeric: tabular-nums; }
+    #report {
+      white-space: pre-wrap; max-height: 200px; overflow: auto; background: #091216;
+      padding: 8px; border-radius: 7px; font: 10px/1.4 ui-monospace, monospace; color: #bdd0ca;
+    }
+    #status { color: #a8e5c6; font-size: 12px; margin: 8px 0; }
+    .small { font-size: 10px; color: #8fa49e; }
+    a { color: #8ed5b6; }
+  </style>
+</head>
+<body>
+  <canvas id="renderCanvas"></canvas>
+  <section id="panel">
+    <div class="tag">SPACE PIMP COMMANDER / GROK SANDBOX</div>
+    <h1>HIGH GRAPHICS + HAVOK DEBRIS</h1>
+    <p>
+      Same idea as the combined frontier bench: HIGH-tier visuals on WebGPU when available,
+      plus Babylon Physics V2 (Havok) debris. Measures whether the S23 can hold playable FPS
+      while graphics and rigid-body debris run together.
+    </p>
+    <div class="row">
+      <button class="primary" id="btnBuild">BUILD HIGH SCENE</button>
+      <button id="btnBurst" disabled>DEBRIS BURST</button>
+    </div>
+    <div class="row">
+      <button id="btnMeasure" disabled>MEASURE 15s</button>
+      <button id="btnCopy" disabled>COPY JSON</button>
+    </div>
+    <div class="row">
+      <button id="btnClearDebris" disabled>CLEAR DEBRIS</button>
+    </div>
+    <div id="status">Loading Babylon + Havok…</div>
+    <div class="grid">
+      <div class="metric"><small>BACKEND</small><b id="mBackend">—</b></div>
+      <div class="metric"><small>PHYSICS</small><b id="mPhysics">—</b></div>
+      <div class="metric"><small>FPS</small><b id="mFps">—</b></div>
+      <div class="metric"><small>FRAME MS</small><b id="mFrame">—</b></div>
+      <div class="metric"><small>DEBRIS</small><b id="mDebris">0</b></div>
+      <div class="metric"><small>DRAW MESHES</small><b id="mMeshes">0</b></div>
+    </div>
+    <p class="small">
+      Live: <a href="./">game</a> ·
+      <a href="./combined-frontier.html">combined frontier</a>
+    </p>
+    <div id="report">{}</div>
+  </section>
+
+  <script src="https://cdn.babylonjs.com/babylon.js"></script>
+  <script src="https://cdn.babylonjs.com/havok/HavokPhysics_umd.js"></script>
+  <script>
+(function () {
+  const $ = (id) => document.getElementById(id);
+  const canvas = $("renderCanvas");
+  const report = {
+    build_id: "havok-frontier-2026-12-24",
+    measurement_complete: false,
+    device: navigator.userAgent,
+    hardwareConcurrency: navigator.hardwareConcurrency || null,
+    deviceMemoryGB: navigator.deviceMemory || null,
+    webgpu: navigator.gpu ? "available" : "unavailable",
+    backend: null,
+    physics: null,
+    physicsPlugin: "Havok",
+    benchmark: "HIGH graphics + Havok rigid debris",
+    errors: [],
+    run_history: [],
+    features: {},
+  };
+
+  let engine = null;
+  let scene = null;
+  let camera = null;
+  let havokPlugin = null;
+  let debris = [];
+  let measuring = false;
+  let measureTimer = null;
+  let samples = [];
+  let last = 0;
+  let measureStart = 0;
+
+  function status(msg) { $("status").textContent = msg; }
+  function showReport() { $("report").textContent = JSON.stringify(report, null, 2); }
+  function ui() {
+    $("mBackend").textContent = report.backend || "—";
+    $("mPhysics").textContent = report.physics || "—";
+    $("mDebris").textContent = String(debris.length);
+    $("mMeshes").textContent = scene ? String(scene.meshes.length) : "0";
+  }
+
+  function rand(a, b) { return a + Math.random() * (b - a); }
+
+  async function createEngine() {
+    if (navigator.gpu && BABYLON.WebGPUEngine) {
+      try {
+        const e = new BABYLON.WebGPUEngine(canvas, { adaptToDeviceRatio: true, antialias: true });
+        await e.initAsync();
+        report.backend = "WebGPU";
+        return e;
+      } catch (err) {
+        report.errors.push("WebGPU: " + (err && err.message ? err.message : String(err)));
+      }
+    }
+    report.backend = "WebGL2/WebGL";
+    return new BABYLON.Engine(canvas, true, { stencil: true });
+  }
+
+  async function initPhysics(sc) {
+    if (typeof HavokPhysics !== "function") {
+      throw new Error("HavokPhysics UMD not loaded");
+    }
+    const havok = await HavokPhysics();
+    havokPlugin = new BABYLON.HavokPlugin(true, havok);
+    sc.enablePhysics(new BABYLON.Vector3(0, -9.81, 0), havokPlugin);
+    report.physics = "Havok enabled";
+    report.features.physicsEngine = "Havok";
+    report.features.physicsApi = "Babylon Physics V2";
+  }
+
+  function clearDebris() {
+    for (const m of debris) {
+      try { m.dispose(); } catch (_) {}
+    }
+    debris = [];
+    ui();
+  }
+
+  function buildHighScene() {
+    // Lights
+    const hemi = new BABYLON.HemisphericLight("sky", new BABYLON.Vector3(0, 1, 0), scene);
+    hemi.intensity = 0.75;
+    const sun = new BABYLON.DirectionalLight("sun", new BABYLON.Vector3(-0.45, -1, 0.2), scene);
+    sun.position = new BABYLON.Vector3(80, 120, -40);
+    sun.intensity = 1.8;
+
+    // Static ground with physics
+    const ground = BABYLON.MeshBuilder.CreateGround("ground", { width: 220, height: 220, subdivisions: 32 }, scene);
+    const gmat = new BABYLON.PBRMaterial("groundMat", scene);
+    gmat.albedoColor = new BABYLON.Color3(0.28, 0.34, 0.22);
+    gmat.metallic = 0.02;
+    gmat.roughness = 0.92;
+    ground.material = gmat;
+    new BABYLON.PhysicsAggregate(ground, BABYLON.PhysicsShapeType.BOX, { mass: 0, restitution: 0.05, friction: 0.9 }, scene);
+
+    // Visual “HIGH” clutter — thin instances (no physics cost)
+    const tree = BABYLON.MeshBuilder.CreateCylinder("treeProto", { height: 4.2, diameterTop: 0.2, diameterBottom: 0.55, tessellation: 12 }, scene);
+    const canopy = BABYLON.MeshBuilder.CreateSphere("canopyProto", { diameter: 3.2, segments: 12 }, scene);
+    const bark = new BABYLON.PBRMaterial("bark", scene);
+    bark.albedoColor = new BABYLON.Color3(0.22, 0.11, 0.05);
+    bark.roughness = 0.85;
+    const leaf = new BABYLON.PBRMaterial("leaf", scene);
+    leaf.albedoColor = new BABYLON.Color3(0.12, 0.34, 0.16);
+    leaf.roughness = 0.7;
+    tree.material = bark;
+    canopy.material = leaf;
+
+    const trunkMats = [];
+    const crownMats = [];
+    for (let i = 0; i < 900; i++) {
+      const x = rand(-95, 95), z = rand(-95, 95);
+      if (Math.abs(x) < 18 && Math.abs(z) < 18) continue;
+      const s = rand(0.7, 1.8);
+      trunkMats.push(BABYLON.Matrix.Compose(new BABYLON.Vector3(s, s, s), BABYLON.Quaternion.Identity(), new BABYLON.Vector3(x, 2.1 * s, z)));
+      crownMats.push(BABYLON.Matrix.Compose(new BABYLON.Vector3(s, s * 1.2, s), BABYLON.Quaternion.Identity(), new BABYLON.Vector3(x, 4.4 * s, z)));
+    }
+    const tbuf = new Float32Array(trunkMats.length * 16);
+    const cbuf = new Float32Array(crownMats.length * 16);
+    trunkMats.forEach((m, i) => m.copyToArray(tbuf, i * 16));
+    crownMats.forEach((m, i) => m.copyToArray(cbuf, i * 16));
+    tree.thinInstanceSetBuffer("matrix", tbuf, 16, true);
+    canopy.thinInstanceSetBuffer("matrix", cbuf, 16, true);
+
+    // Building shells (static physics boxes)
+    const wallMat = new BABYLON.PBRMaterial("wall", scene);
+    wallMat.albedoColor = new BABYLON.Color3(0.55, 0.4, 0.28);
+    wallMat.roughness = 0.8;
+    for (let i = 0; i < 24; i++) {
+      const bx = (i % 6 - 2.5) * 16;
+      const bz = (Math.floor(i / 6) - 1.5) * 18;
+      const house = BABYLON.MeshBuilder.CreateBox("house" + i, { width: 10, height: 7, depth: 9 }, scene);
+      house.position.set(bx, 3.5, bz);
+      house.material = wallMat;
+      new BABYLON.PhysicsAggregate(house, BABYLON.PhysicsShapeType.BOX, { mass: 0, restitution: 0.05, friction: 0.85 }, scene);
+    }
+
+    // Voxel-ish terrain mounds (visual only)
+    const dirt = new BABYLON.PBRMaterial("dirt", scene);
+    dirt.albedoColor = new BABYLON.Color3(0.4, 0.3, 0.2);
+    dirt.roughness = 0.95;
+    for (let i = 0; i < 40; i++) {
+      const mound = BABYLON.MeshBuilder.CreateSphere("mound" + i, { diameter: rand(4, 10), segments: 10 }, scene);
+      mound.position.set(rand(-80, 80), rand(-1, 1), rand(-80, 80));
+      mound.scaling.y = rand(0.35, 0.7);
+      mound.material = dirt;
+    }
+
+    // Mild selective shadow for one hero mesh only (keeps mobile viable)
+    try {
+      const sg = new BABYLON.ShadowGenerator(1024, sun);
+      sg.useBlurExponentialShadowMap = true;
+      sg.blurKernel = 8;
+      sg.addShadowCaster(tree, false);
+      ground.receiveShadows = true;
+      report.features.selectiveShadows = true;
+    } catch (e) {
+      report.errors.push("Shadows: " + e.message);
+      report.features.selectiveShadows = false;
+    }
+
+    report.features.treeInstances = trunkMats.length;
+    report.features.buildingStatics = 24;
+    report.features.visualMounds = 40;
+    report.features.tier = "high";
+    for (const m of scene.meshes) {
+      if (m && m.freezeWorldMatrix && !String(m.name).startsWith("debris")) {
+        try { m.freezeWorldMatrix(); } catch (_) {}
+      }
+    }
+    for (const mat of scene.materials) {
+      try { if (mat && mat.freeze) mat.freeze(); } catch (_) {}
+    }
+  }
+
+  function debrisBurst(count) {
+    const n = count || 120;
+    const mat = new BABYLON.PBRMaterial("debrisMat" + debris.length, scene);
+    mat.albedoColor = new BABYLON.Color3(rand(0.35, 0.7), rand(0.2, 0.4), rand(0.1, 0.25));
+    mat.metallic = 0.05;
+    mat.roughness = 0.75;
+    for (let i = 0; i < n; i++) {
+      const size = rand(0.35, 1.1);
+      const box = BABYLON.MeshBuilder.CreateBox("debris" + debris.length, { size }, scene);
+      box.position.set(rand(-8, 8), rand(6, 16), rand(-8, 8));
+      box.rotation.set(rand(0, 1), rand(0, 2), rand(0, 1));
+      box.material = mat;
+      const agg = new BABYLON.PhysicsAggregate(
+        box,
+        BABYLON.PhysicsShapeType.BOX,
+        { mass: rand(0.4, 2.5), restitution: 0.15, friction: 0.6 },
+        scene
+      );
+      try {
+        const body = agg.body;
+        if (body && body.applyImpulse) {
+          body.applyImpulse(
+            new BABYLON.Vector3(rand(-4, 4), rand(1, 6), rand(-4, 4)),
+            box.getAbsolutePosition()
+          );
+        }
+      } catch (_) {}
+      debris.push(box);
+    }
+    ui();
+    status("Spawned " + n + " rigid debris bodies (" + debris.length + " total).");
+  }
+
+  function finishMeasure() {
+    measuring = false;
+    measureTimer = null;
+    const sorted = samples.filter((x) => x > 0 && Number.isFinite(x)).sort((a, b) => a - b);
+    const duration = Math.round(performance.now() - measureStart);
+    const avg = duration > 0 ? +(sorted.length * 1000 / duration).toFixed(2) : null;
+    const min = sorted.length ? +(1000 / sorted[sorted.length - 1]).toFixed(2) : null;
+    const p50 = sorted.length ? +sorted[Math.floor(sorted.length * 0.5)].toFixed(2) : null;
+    const p95 = sorted.length ? +sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.95))].toFixed(2) : null;
+    const entry = {
+      run_id: (crypto.randomUUID && crypto.randomUUID()) || String(Date.now()),
+      pass: "HIGH graphics + Havok debris",
+      avgFps: avg,
+      minFps: min,
+      p50Ms: p50,
+      p95Ms: p95,
+      durationMs: duration,
+      sampleCount: sorted.length,
+      debrisCount: debris.length,
+      drawMeshes: scene.meshes.length,
+      backend: report.backend,
+      physics: report.physics,
+    };
+    report.run_history.push(entry);
+    report.measurement_complete = true;
+    report.fps_avg = avg;
+    report.fps_min = min;
+    report.frame_time_p50_ms = p50;
+    report.frame_time_p95_ms = p95;
+    report.duration_ms = duration;
+    report.sample_count = sorted.length;
+    report.debris_count = debris.length;
+    report.draw_meshes = scene.meshes.length;
+    showReport();
+    status("Measure complete · avg " + avg + " FPS · min " + min + " · debris " + debris.length);
+    $("btnMeasure").disabled = false;
+    $("btnCopy").disabled = false;
+  }
+
+  function startMeasure() {
+    if (!scene || measuring) return;
+    samples = [];
+    measuring = true;
+    measureStart = performance.now();
+    last = measureStart;
+    $("btnMeasure").disabled = true;
+    status("Measuring 15s with active physics… orbit / idle is fine.");
+    measureTimer = setTimeout(finishMeasure, 15000);
+  }
+
+  async function boot() {
+    try {
+      engine = await createEngine();
+      const mem = navigator.deviceMemory || 4;
+      const mobile = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent || "");
+      const scale = mobile ? (mem <= 4 ? 1.75 : mem <= 6 ? 1.5 : 1.4) : 1.1;
+      engine.setHardwareScalingLevel(scale);
+      report.rendering = {
+        hardwareScalingLevel: scale,
+        webgpuPreferred: true,
+        mobile: mobile,
+      };
+
+      scene = new BABYLON.Scene(engine);
+      scene.clearColor = new BABYLON.Color4(0.28, 0.42, 0.49, 1);
+      scene.skipPointerMovePicking = true;
+
+      camera = new BABYLON.ArcRotateCamera("cam", -Math.PI / 2.4, 1.05, 70, new BABYLON.Vector3(0, 4, 0), scene);
+      camera.attachControl(canvas, true);
+      camera.lowerRadiusLimit = 8;
+      camera.upperRadiusLimit = 220;
+
+      status("Initializing Havok…");
+      await initPhysics(scene);
+
+      status("Building HIGH scene…");
+      buildHighScene();
+
+      engine.runRenderLoop(() => {
+        if (!scene) return;
+        scene.render();
+        const now = performance.now();
+        if (last) {
+          const dt = now - last;
+          $("mFps").textContent = (1000 / dt).toFixed(1);
+          $("mFrame").textContent = dt.toFixed(1) + " ms";
+          if (measuring && dt > 0 && Number.isFinite(dt)) samples.push(dt);
+        }
+        last = now;
+      });
+      window.addEventListener("resize", () => engine.resize());
+
+      $("btnBuild").disabled = true;
+      $("btnBurst").disabled = false;
+      $("btnMeasure").disabled = false;
+      $("btnClearDebris").disabled = false;
+      ui();
+      showReport();
+      status("Ready · " + report.backend + " · " + report.physics + " · BUILD done. Burst debris, then MEASURE.");
+    } catch (e) {
+      report.errors.push(String(e && e.message ? e.message : e));
+      report.physics = "failed";
+      showReport();
+      status("Init failed: " + (e && e.message ? e.message : e));
+      ui();
+    }
+  }
+
+  $("btnBuild").onclick = () => {
+    status("Already building/built — reload page to rebuild from scratch.");
+  };
+  $("btnBurst").onclick = () => debrisBurst(140);
+  $("btnMeasure").onclick = startMeasure;
+  $("btnClearDebris").onclick = () => { clearDebris(); status("Debris cleared."); };
+  $("btnCopy").onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(JSON.stringify(report, null, 2));
+      status("JSON copied.");
+    } catch (e) {
+      status("Copy failed — select the report text manually.");
+    }
+  };
+
+  boot();
+})();
+  </script>
+</body>
+</html>
