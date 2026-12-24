@@ -17,6 +17,7 @@ import {
   UniversalCamera,
   Vector3,
   VertexData,
+  WebGPUEngine,
 } from "@babylonjs/core";
 import "@babylonjs/loaders";
 import { createBootyBayIdentitySimulation } from "./simulation/identity";
@@ -55,22 +56,53 @@ const identity = createBootyBayIdentitySimulation();
 const canvas = document.querySelector<HTMLCanvasElement>("#game")!;
 const isE2E = import.meta.env.MODE === "e2e";
 const quality = detectRenderQuality({ e2e: isE2E });
-const engine = new Engine(canvas, true, {
-  preserveDrawingBuffer: false,
-  stencil: true,
-  antialias: quality.antialias,
-  adaptToDeviceRatio: false,
-});
+
+/**
+ * Match combined-frontier benchmark: WebGPU first when available and preferred,
+ * WebGL fallback otherwise. E2E stays on WebGL for software-GL CI stability.
+ */
+async function createRenderEngine(): Promise<{ engine: Engine | WebGPUEngine; backend: "WebGPU" | "WebGL2/WebGL" }> {
+  const wantsWebGPU = quality.preferWebGPU && quality.webgpu && !isE2E;
+  if (wantsWebGPU) {
+    try {
+      const webgpu = new WebGPUEngine(canvas, {
+        antialias: quality.antialias,
+        adaptToDeviceRatio: false,
+      });
+      await webgpu.initAsync();
+      return { engine: webgpu, backend: "WebGPU" };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      console.warn("SPC WebGPU init failed; falling back to WebGL:", message);
+    }
+  }
+  const webgl = new Engine(canvas, true, {
+    preserveDrawingBuffer: false,
+    stencil: true,
+    antialias: quality.antialias,
+    adaptToDeviceRatio: false,
+  });
+  return { engine: webgl, backend: "WebGL2/WebGL" };
+}
+
+const { engine, backend: renderBackend } = await createRenderEngine();
 // Device-aware pixel budget: mobile phones drop resolution before effects.
 // E2E keeps a heavy scale so SwiftShader stays responsive for automation.
 engine.setHardwareScalingLevel(quality.hardwareScaling);
 console.info("SPC render quality:", quality.tier, quality.label, {
+  backend: renderBackend,
   hardwareScaling: quality.hardwareScaling,
   terrainPitch: quality.terrainPitch,
   mountainStep: quality.mountainStep,
   webgpuAvailable: quality.webgpu,
+  preferWebGPU: quality.preferWebGPU,
   deviceMemoryGB: quality.deviceMemoryGB,
 });
+// Expose for quick field checks in mobile browser consoles.
+(window as Window & { __SPC_RENDER__?: { backend: string; tier: string } }).__SPC_RENDER__ = {
+  backend: renderBackend,
+  tier: quality.tier,
+};
 
 const scene = new Scene(engine);
 scene.skipPointerMovePicking = true;
@@ -990,4 +1022,4 @@ if (quality.freezeStaticAfterLoad) {
   }, 4000);
 }
 
-console.info("SPACE PIMP COMMANDER // PIMPALA FRONTIER // 0.1.0 // quality=" + quality.tier);
+console.info("SPACE PIMP COMMANDER // PIMPALA FRONTIER // 0.1.0 // quality=" + quality.tier + " // backend=" + renderBackend);
