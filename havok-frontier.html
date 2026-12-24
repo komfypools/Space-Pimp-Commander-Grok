@@ -48,10 +48,10 @@
     <p>
       Same idea as the combined frontier bench: HIGH-tier visuals on WebGPU when available,
       plus Babylon Physics V2 (Havok) debris. Measures whether the S23 can hold playable FPS
-      while graphics and rigid-body debris run together.
+      Scene auto-builds on load (Brave Android WebGPU supported). Use DEBRIS BURST then MEASURE.
     </p>
     <div class="row">
-      <button class="primary" id="btnBuild">BUILD HIGH SCENE</button>
+      <button class="primary" id="btnBuild" disabled>BUILDING…</button>
       <button id="btnBurst" disabled>DEBRIS BURST</button>
     </div>
     <div class="row">
@@ -377,13 +377,14 @@
       });
       window.addEventListener("resize", () => engine.resize());
 
-      $("btnBuild").disabled = true;
+      $("btnBuild").disabled = false;
+      $("btnBuild").textContent = "REBUILD HIGH SCENE";
       $("btnBurst").disabled = false;
       $("btnMeasure").disabled = false;
       $("btnClearDebris").disabled = false;
       ui();
       showReport();
-      status("Ready · " + report.backend + " · " + report.physics + " · BUILD done. Burst debris, then MEASURE.");
+      status("Ready · " + report.backend + " · " + report.physics + " · scene built. DEBRIS BURST then MEASURE 15s.");
     } catch (e) {
       report.errors.push(String(e && e.message ? e.message : e));
       report.physics = "failed";
@@ -393,8 +394,36 @@
     }
   }
 
-  $("btnBuild").onclick = () => {
-    status("Already building/built — reload page to rebuild from scratch.");
+  $("btnBuild").onclick = async () => {
+    $("btnBuild").disabled = true;
+    $("btnBurst").disabled = true;
+    $("btnMeasure").disabled = true;
+    status("Rebuilding HIGH scene…");
+    try {
+      clearDebris();
+      if (scene) {
+        try { scene.meshes.slice().forEach(function(m){ try { m.dispose(false, false); } catch (e1) {} }); } catch (e2) {}
+        try { scene.materials.slice().forEach(function(m){ try { m.dispose(); } catch (e3) {} }); } catch (e4) {}
+      }
+      if (!scene || !havokPlugin) {
+        await boot();
+        return;
+      }
+      buildHighScene();
+      $("btnBuild").disabled = false;
+      $("btnBuild").textContent = "REBUILD HIGH SCENE";
+      $("btnBurst").disabled = false;
+      $("btnMeasure").disabled = false;
+      $("btnClearDebris").disabled = false;
+      ui();
+      showReport();
+      status("Rebuilt · " + report.backend + " · " + report.physics);
+    } catch (e) {
+      report.errors.push("rebuild: " + (e && e.message ? e.message : e));
+      status("Rebuild failed: " + (e && e.message ? e.message : e));
+      $("btnBuild").disabled = false;
+      showReport();
+    }
   };
   $("btnBurst").onclick = () => debrisBurst(140);
   $("btnMeasure").onclick = startMeasure;
