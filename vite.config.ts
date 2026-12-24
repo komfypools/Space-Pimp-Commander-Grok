@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 export default defineConfig({
   base: "/Space-Pimp-Commander-Grok/",
   build: {
+    target: "es2022",
     rollupOptions: {
       input: {
         game: resolve(process.cwd(), "index.html"),
