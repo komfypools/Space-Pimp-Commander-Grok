@@ -1,12 +1,14 @@
 import "./style.css";
 import {
+  ArcRotateCamera,
   Color3,
   Color4,
   DirectionalLight,
   Engine,
   HemisphericLight,
+  Mesh,
   Scene,
-  UniversalCamera,
+  ShadowGenerator,
   Vector3,
   WebGPUEngine,
 } from "@babylonjs/core";
@@ -31,92 +33,137 @@ async function createEngine() {
       const wg = new WebGPUEngine(canvas, { antialias: true, adaptToDeviceRatio: true });
       await wg.initAsync();
       backendEl.textContent = "WebGPU";
-      return wg;
+      return wg as unknown as Engine;
     } catch (e) {
       console.warn("WebGPU failed", e);
     }
   }
   backendEl.textContent = "WebGL";
-  return new Engine(canvas, true, { stencil: true, adaptToDeviceRatio: true });
+  return new Engine(canvas, true, { stencil: true, adaptToDeviceRatio: true, antialias: true });
 }
 
 async function main() {
-  setStatus("Starting engine…");
+  setStatus("Starting high-detail engine…");
   const engine = await createEngine();
   const mobile = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
-  engine.setHardwareScalingLevel(mobile ? 1.35 : 1.1);
+  // Prefer sharpness over potato scaling on S23-class devices
+  engine.setHardwareScalingLevel(mobile ? 1.15 : 1.0);
 
   const scene = new Scene(engine);
-  scene.clearColor = new Color4(0.22, 0.28, 0.36, 1);
+  scene.clearColor = new Color4(0.42, 0.55, 0.62, 1);
+  scene.ambientColor = new Color3(0.25, 0.28, 0.3);
   scene.fogMode = Scene.FOGMODE_EXP2;
-  scene.fogDensity = 0.008;
-  scene.fogColor = new Color3(0.35, 0.42, 0.48);
+  scene.fogDensity = 0.0065;
+  scene.fogColor = new Color3(0.5, 0.58, 0.62);
+  scene.imageProcessingConfiguration.toneMappingEnabled = true;
+  scene.imageProcessingConfiguration.toneMappingType = 1; // ACES
+  scene.imageProcessingConfiguration.exposure = 1.05;
+  scene.imageProcessingConfiguration.contrast = 1.12;
 
-  const camera = new UniversalCamera("cam", new Vector3(0, 6, -28), scene);
-  camera.setTarget(new Vector3(0, 8, 8));
+  // Orbit camera — works on touch (drag to rotate, pinch/wheel zoom)
+  const camera = new ArcRotateCamera(
+    "orbit",
+    -Math.PI / 2.3,
+    1.15,
+    42,
+    new Vector3(0, 10, 6),
+    scene,
+  );
   camera.attachControl(canvas, true);
-  camera.speed = 0.45;
-  camera.minZ = 0.2;
+  camera.lowerRadiusLimit = 8;
+  camera.upperRadiusLimit = 120;
+  camera.lowerBetaLimit = 0.2;
+  camera.upperBetaLimit = Math.PI / 2.05;
+  camera.wheelPrecision = 25;
+  camera.pinchPrecision = 40;
+  camera.panningSensibility = 40;
+  camera.minZ = 0.15;
+  camera.fov = 0.85;
 
-  const hemi = new HemisphericLight("hemi", new Vector3(0.2, 1, 0.3), scene);
-  hemi.intensity = 0.55;
-  hemi.groundColor = new Color3(0.18, 0.16, 0.12);
-  const sun = new DirectionalLight("sun", new Vector3(-0.35, -1, 0.25), scene);
-  sun.position = new Vector3(40, 60, -20);
-  sun.intensity = 1.55;
+  const hemi = new HemisphericLight("hemi", new Vector3(0.15, 1, 0.25), scene);
+  hemi.intensity = 0.48;
+  hemi.groundColor = new Color3(0.2, 0.18, 0.12);
+  hemi.specular = new Color3(0.15, 0.15, 0.12);
 
-  setStatus("Sculpting terrain…");
+  const sun = new DirectionalLight("sun", new Vector3(-0.4, -1, 0.3), scene);
+  sun.position = new Vector3(50, 80, -30);
+  sun.intensity = 1.85;
+  sun.shadowMinZ = 1;
+  sun.shadowMaxZ = 160;
+
+  const fill = new HemisphericLight("fill", new Vector3(-0.5, 0.3, -0.4), scene);
+  fill.intensity = 0.22;
+
+  setStatus("Sculpting high-res terrain…");
   const terrain = createGroveTerrain(scene);
-  scatterGroundCover(scene);
+  const shadowCasters: Mesh[] = [];
+  scatterGroundCover(scene, shadowCasters);
 
-  setStatus("Growing hero tree…");
-  const hero = createHeroTree(scene, new Vector3(0, 0, 6), 1.15);
+  setStatus("Growing high-detail hero tree…");
+  const hero = createHeroTree(scene, new Vector3(0, 0, 6), 1.2);
+  shadowCasters.push(...hero.shadowCasters);
 
   setStatus("Planting grove…");
-  const ring: { x: number; z: number; s: number }[] = [
-    { x: -18, z: 4, s: 0.7 },
-    { x: 16, z: 8, s: 0.85 },
-    { x: -12, z: 22, s: 0.6 },
-    { x: 14, z: -8, s: 0.75 },
-    { x: -22, z: -10, s: 0.55 },
-    { x: 8, z: 28, s: 0.65 },
+  const ring = [
+    { x: -20, z: 4, s: 0.75 },
+    { x: 18, z: 10, s: 0.9 },
+    { x: -14, z: 24, s: 0.65 },
+    { x: 16, z: -10, s: 0.8 },
+    { x: -24, z: -12, s: 0.6 },
+    { x: 10, z: 30, s: 0.7 },
+    { x: 26, z: 18, s: 0.55 },
   ];
-  for (const t of ring) createGroveTree(scene, new Vector3(t.x, 0, t.z), t.s);
+  for (const t of ring) {
+    const gt = createGroveTree(scene, new Vector3(t.x, 0, t.z), t.s);
+    shadowCasters.push(...gt.shadowCasters);
+  }
 
   setStatus("Sprouting fungi…");
-  createFungiCluster(scene, new Vector3(-6, 0, -2), 1);
-  createFungiCluster(scene, new Vector3(7, 0, 3), 2);
-  createFungiCluster(scene, new Vector3(-3, 0, 14), 3);
+  createFungiCluster(scene, new Vector3(-7, 0, -3), 1);
+  createFungiCluster(scene, new Vector3(8, 0, 4), 2);
+  createFungiCluster(scene, new Vector3(-4, 0, 16), 3);
+  createFungiCluster(scene, new Vector3(14, 0, 12), 4);
 
-  setStatus("Growing crystals…");
-  createCrystalCluster(scene, new Vector3(5, 0, -6), 1);
-  createCrystalCluster(scene, new Vector3(-14, 0, 10), 2);
-  createCrystalCluster(scene, new Vector3(12, 0, 16), 3);
+  setStatus("Growing crystal formations…");
+  createCrystalCluster(scene, new Vector3(6, 0, -8), 1);
+  createCrystalCluster(scene, new Vector3(-16, 0, 12), 2);
+  createCrystalCluster(scene, new Vector3(14, 0, 18), 3);
+  createCrystalCluster(scene, new Vector3(-8, 0, -14), 4);
 
-  installGroveInteraction(scene, canvas, (msg) => {
-    actionEl.textContent = msg;
-  }, (x, z, r) => terrain.dig(x, z, r));
-
-  // Pointer lock optional on click
-  canvas.addEventListener("click", () => {
-    if (document.pointerLockElement !== canvas) {
-      try {
-        canvas.requestPointerLock();
-      } catch (_) {}
+  // Shadows (selective — hero + some trunks)
+  try {
+    const sg = new ShadowGenerator(mobile ? 1536 : 2048, sun);
+    sg.useBlurExponentialShadowMap = true;
+    sg.blurKernel = 16;
+    sg.darkness = 0.35;
+    let added = 0;
+    for (const m of shadowCasters) {
+      if (added > (mobile ? 40 : 70)) break;
+      sg.addShadowCaster(m, false);
+      added++;
     }
-  });
+    terrain.ground.receiveShadows = true;
+  } catch (e) {
+    console.warn("shadows", e);
+  }
+
+  installGroveInteraction(
+    scene,
+    canvas,
+    (msg) => {
+      actionEl.textContent = msg;
+    },
+    (x, z, r) => terrain.dig(x, z, r),
+  );
+
+  // Double-tap / pick still works; drag orbits
+  setStatus(
+    `HD grove ready · ${scene.meshes.length} meshes · drag to orbit · pinch/wheel zoom · tap to break / dig`,
+  );
 
   engine.runRenderLoop(() => scene.render());
   window.addEventListener("resize", () => engine.resize());
-
-  setStatus(
-    `Grove ready · ${scene.meshes.length} meshes · click breakable parts (caps, branches, crystals) or terrain to dig`,
-  );
-  console.info("SPC Grove Showcase", {
-    backend: backendEl.textContent,
-    meshes: scene.meshes.length,
-    heroBreakables: hero.breakable.length,
-  });
+  console.info("SPC HD Grove", { meshes: scene.meshes.length, backend: backendEl.textContent });
 }
 
 main().catch((e) => {

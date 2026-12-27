@@ -1,73 +1,85 @@
 import { Mesh, MeshBuilder, Scene, TransformNode, Vector3 } from "@babylonjs/core";
-import { makePbr } from "./materials";
+import { foliageMaterial, makePbr } from "./materials";
 
 export interface FungiCluster {
   root: TransformNode;
   breakable: Mesh[];
 }
 
-/** Distinct alien fungi: separable stem + cap (and optional gill disc). */
 export function createFungiCluster(scene: Scene, position: Vector3, seed = 0): FungiCluster {
   const root = new TransformNode(`fungi-${seed}`, scene);
   root.position.copyFrom(position);
   const breakable: Mesh[] = [];
 
   const species = [
-    { stem: "#c4b49a", cap: "#6b2d6b", gill: "#e8d5c4", stemH: 1.6, capD: 2.2 },
-    { stem: "#8f7a62", cap: "#c94b3a", gill: "#f0c9a0", stemH: 2.2, capD: 1.6 },
-    { stem: "#b8cfc0", cap: "#2f6f6a", gill: "#d7ece4", stemH: 1.1, capD: 2.8 },
-    { stem: "#6e5a48", cap: "#3a3a78", gill: "#cfcfe8", stemH: 2.8, capD: 1.9 },
+    { stem: "#d4c4a8", cap: "#7a2f7a", gill: "#f0e0d0", stemH: 1.8, capD: 2.6 },
+    { stem: "#a89070", cap: "#d4452f", gill: "#f5d0a8", stemH: 2.5, capD: 1.9 },
+    { stem: "#c8ddd0", cap: "#1f6f68", gill: "#e0f5ec", stemH: 1.3, capD: 3.2 },
+    { stem: "#7a6550", cap: "#2a2a88", gill: "#d0d0f0", stemH: 3.1, capD: 2.2 },
+    { stem: "#e8dcc8", cap: "#c43b6e", gill: "#ffe8f0", stemH: 2.0, capD: 2.4 },
   ];
 
-  for (let i = 0; i < 4; i++) {
+  for (let i = 0; i < 6; i++) {
     const sp = species[(seed + i) % species.length];
-    const ox = ((i % 2) * 2 - 0.5) * 0.9 + (i * 0.15);
-    const oz = (Math.floor(i / 2) * 2 - 0.5) * 0.9;
-    const stemMat = makePbr(scene, `stem-mat-${seed}-${i}`, sp.stem, { roughness: 0.85 });
-    const capMat = makePbr(scene, `cap-mat-${seed}-${i}`, sp.cap, { roughness: 0.55, metallic: 0.08 });
-    const gillMat = makePbr(scene, `gill-mat-${seed}-${i}`, sp.gill, { roughness: 0.7 });
+    const ox = Math.cos((i / 6) * Math.PI * 2) * (1.1 + (i % 3) * 0.25);
+    const oz = Math.sin((i / 6) * Math.PI * 2) * (1.1 + (i % 3) * 0.25);
+    const stemMat = makePbr(scene, `stem-${seed}-${i}`, sp.stem, { roughness: 0.82 });
+    const capMat = makePbr(scene, `cap-${seed}-${i}`, sp.cap, { roughness: 0.42, metallic: 0.1 });
+    const gillMat = makePbr(scene, `gill-${seed}-${i}`, sp.gill, { roughness: 0.65 });
 
     const stem = MeshBuilder.CreateCylinder(
       `fungus-stem-${seed}-${i}`,
-      { height: sp.stemH, diameterTop: 0.28, diameterBottom: 0.42, tessellation: 10 },
+      { height: sp.stemH, diameterTop: 0.32, diameterBottom: 0.5, tessellation: 16, subdivisions: 2 },
       scene,
     );
     stem.parent = root;
     stem.position.set(ox, sp.stemH * 0.5, oz);
     stem.material = stemMat;
-    stem.metadata = { grovePart: "fungus-stem", breakable: true, hp: 1, pairId: `${seed}-${i}` };
+    stem.metadata = { grovePart: "fungus-stem", breakable: true, hp: 1 };
 
+    // Domed cap = scaled sphere + underside disc
     const cap = MeshBuilder.CreateSphere(
       `fungus-cap-${seed}-${i}`,
-      { diameter: sp.capD, segments: 12 },
+      { diameter: sp.capD, segments: 24 },
       scene,
     );
     cap.parent = root;
-    cap.position.set(ox, sp.stemH + sp.capD * 0.22, oz);
-    cap.scaling.y = 0.45;
+    cap.position.set(ox, sp.stemH + sp.capD * 0.18, oz);
+    cap.scaling.y = 0.42;
     cap.material = capMat;
-    cap.metadata = { grovePart: "fungus-cap", breakable: true, hp: 1, pairId: `${seed}-${i}` };
+    cap.metadata = { grovePart: "fungus-cap", breakable: true, hp: 1 };
 
     const gills = MeshBuilder.CreateCylinder(
       `fungus-gill-${seed}-${i}`,
-      { height: 0.08, diameter: sp.capD * 0.85, tessellation: 16 },
+      { height: 0.06, diameter: sp.capD * 0.88, tessellation: 24 },
       scene,
     );
     gills.parent = cap;
-    gills.position.y = -0.35;
+    gills.position.y = -0.32;
     gills.material = gillMat;
     gills.metadata = { grovePart: "fungus-gill", breakable: false };
+
+    // Spot pattern on cap via small spheres
+    for (let s = 0; s < 5; s++) {
+      const spot = MeshBuilder.CreateSphere(`spot-${seed}-${i}-${s}`, { diameter: 0.18, segments: 6 }, scene);
+      spot.parent = cap;
+      const sa = (s / 5) * Math.PI * 2;
+      spot.position.set(Math.cos(sa) * 0.35, 0.25, Math.sin(sa) * 0.35);
+      spot.material = makePbr(scene, `spot-m-${seed}-${i}-${s}`, "#f2e6d8", { roughness: 0.5 });
+      spot.metadata = { grovePart: "fungus-spot", breakable: false };
+    }
 
     breakable.push(stem, cap);
   }
 
-  // Colony dots on ground
-  const slime = makePbr(scene, `slime-${seed}`, "#5fa88a", { roughness: 0.4, emissive: "#1a4034", emissiveIntensity: 0.2 });
-  for (let i = 0; i < 6; i++) {
-    const dot = MeshBuilder.CreateSphere(`colony-${seed}-${i}`, { diameter: 0.25 + (i % 3) * 0.08, segments: 6 }, scene);
+  const slime = foliageMaterial(scene, "#4ec49a", `slime-${seed}`);
+  slime.emissiveColor.set(0.05, 0.15, 0.1);
+  slime.emissiveIntensity = 0.25;
+  for (let i = 0; i < 12; i++) {
+    const dot = MeshBuilder.CreateSphere(`colony-${seed}-${i}`, { diameter: 0.2 + (i % 4) * 0.07, segments: 8 }, scene);
     dot.parent = root;
-    dot.position.set((i - 2.5) * 0.35, 0.08, ((i * 17) % 5) * 0.2 - 0.4);
-    dot.scaling.y = 0.35;
+    dot.position.set((Math.random() - 0.5) * 3.5, 0.06, (Math.random() - 0.5) * 3.5);
+    dot.scaling.y = 0.3;
     dot.material = slime;
     dot.metadata = { grovePart: "colony", breakable: true, hp: 1 };
     breakable.push(dot);
