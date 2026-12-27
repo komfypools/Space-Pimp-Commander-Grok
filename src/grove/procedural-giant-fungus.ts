@@ -59,10 +59,10 @@ export const FUNGUS_SPECIES: FungusSpecies[] = [
     tallness: 1.0,
     capSpan: 1.0,
     capFlatness: 0.38,
-    stemTess: 40,
-    capSegs: 56,
-    gillCount: 48,
-    spotCount: 28,
+    stemTess: 56,
+    capSegs: 72,
+    gillCount: 64,
+    spotCount: 40,
   },
   {
     id: "ember-cap",
@@ -81,10 +81,10 @@ export const FUNGUS_SPECIES: FungusSpecies[] = [
     tallness: 0.85,
     capSpan: 1.25,
     capFlatness: 0.32,
-    stemTess: 36,
-    capSegs: 48,
-    gillCount: 40,
-    spotCount: 32,
+    stemTess: 48,
+    capSegs: 64,
+    gillCount: 56,
+    spotCount: 44,
   },
   {
     id: "jade-parasol",
@@ -103,10 +103,10 @@ export const FUNGUS_SPECIES: FungusSpecies[] = [
     tallness: 1.15,
     capSpan: 0.9,
     capFlatness: 0.28,
-    stemTess: 40,
-    capSegs: 52,
-    gillCount: 44,
-    spotCount: 20,
+    stemTess: 52,
+    capSegs: 68,
+    gillCount: 56,
+    spotCount: 32,
   },
   {
     id: "ghost-bell",
@@ -125,10 +125,10 @@ export const FUNGUS_SPECIES: FungusSpecies[] = [
     tallness: 1.35,
     capSpan: 0.7,
     capFlatness: 0.55,
-    stemTess: 32,
-    capSegs: 40,
-    gillCount: 32,
-    spotCount: 12,
+    stemTess: 44,
+    capSegs: 56,
+    gillCount: 48,
+    spotCount: 24,
   },
   {
     id: "ink-trumpet",
@@ -147,10 +147,10 @@ export const FUNGUS_SPECIES: FungusSpecies[] = [
     tallness: 0.75,
     capSpan: 1.1,
     capFlatness: 0.48,
-    stemTess: 36,
-    capSegs: 44,
-    gillCount: 36,
-    spotCount: 16,
+    stemTess: 48,
+    capSegs: 60,
+    gillCount: 52,
+    spotCount: 28,
   },
   {
     id: "solar-shelf",
@@ -169,10 +169,10 @@ export const FUNGUS_SPECIES: FungusSpecies[] = [
     tallness: 0.55,
     capSpan: 1.45,
     capFlatness: 0.22,
-    stemTess: 40,
-    capSegs: 56,
-    gillCount: 52,
-    spotCount: 36,
+    stemTess: 56,
+    capSegs: 72,
+    gillCount: 64,
+    spotCount: 48,
   },
 ];
 
@@ -281,7 +281,7 @@ export function createGiantFungus(
   // Ghost-bell: thinner stem; solar-shelf: shorter already via tallness
   const stemScale = sp.id === "ghost-bell" ? 0.7 : sp.id === "ink-trumpet" ? 1.15 : 1;
   let y = 2.0;
-  const tess = detail === "low" ? 20 : detail === "medium" ? 28 : sp.stemTess;
+  const tess = detail === "low" ? 28 : detail === "medium" ? 40 : sp.stemTess;
   for (let i = 0; i < stemSegs.length; i++) {
     const s = stemSegs[i];
     const seg = MeshBuilder.CreateCylinder(
@@ -349,7 +349,7 @@ export function createGiantFungus(
 
   // Cap stack
   const capD = 24 * span;
-  const capSegs = detail === "low" ? 24 : detail === "medium" ? 36 : sp.capSegs;
+  const capSegs = detail === "low" ? 36 : detail === "medium" ? 52 : sp.capSegs;
 
   const underside = MeshBuilder.CreateSphere(`${tag}-underside`, { diameter: capD * 0.92, segments: capSegs }, scene);
   underside.position.y = stemTop + 2.2 * span;
@@ -359,7 +359,7 @@ export function createGiantFungus(
   underside.metadata = { grovePart: "fungus-pore", breakable: false, species: sp.id };
   shadowCasters.push(underside);
 
-  const gillN = detail === "low" ? 16 : detail === "medium" ? 28 : sp.gillCount;
+  const gillN = detail === "low" ? 28 : detail === "medium" ? 44 : sp.gillCount;
   for (let g = 0; g < gillN; g++) {
     const ang = (g / gillN) * Math.PI * 2;
     const gill = MeshBuilder.CreateBox(
@@ -511,7 +511,7 @@ export function createFungalForest(
 
   if (includeCenter) {
     // Even bigger centerpiece — violet titan at 1.55 scale
-    const centerpiece = createGiantFungus(scene, center, 1.55, "violet-titan", {
+    const centerpiece = createGiantFungus(scene, center, 1.85, "violet-titan", {
       detail: "full",
       satellites: true,
       midSize: true,
@@ -522,15 +522,15 @@ export function createFungalForest(
 
   // Ring of large titans — mixed species
   const ring = [
-    { ang: 0.0, dist: 38, scale: 1.05, sp: "ember-cap" as FungusSpeciesId, detail: "full" as const },
-    { ang: 0.7, dist: 44, scale: 0.95, sp: "jade-parasol", detail: "full" },
-    { ang: 1.4, dist: 36, scale: 1.2, sp: "ghost-bell", detail: "full" },
-    { ang: 2.1, dist: 48, scale: 0.88, sp: "ink-trumpet", detail: "medium" },
-    { ang: 2.8, dist: 40, scale: 1.1, sp: "solar-shelf", detail: "full" },
-    { ang: 3.5, dist: 52, scale: 0.8, sp: "violet-titan", detail: "medium" },
-    { ang: 4.2, dist: 42, scale: 1.0, sp: "ember-cap", detail: "medium" },
+    { ang: 0.0, dist: 38, scale: 1.2, sp: "ember-cap" as FungusSpeciesId, detail: "full" as const },
+    { ang: 0.7, dist: 44, scale: 1.1, sp: "jade-parasol", detail: "full" },
+    { ang: 1.4, dist: 36, scale: 1.35, sp: "ghost-bell", detail: "full" },
+    { ang: 2.1, dist: 48, scale: 1.05, sp: "ink-trumpet", detail: "full" },
+    { ang: 2.8, dist: 40, scale: 1.25, sp: "solar-shelf", detail: "full" },
+    { ang: 3.5, dist: 52, scale: 0.8, sp: "violet-titan", detail: "full" },
+    { ang: 4.2, dist: 42, scale: 1.0, sp: "ember-cap", detail: "full" },
     { ang: 4.9, dist: 46, scale: 1.15, sp: "jade-parasol", detail: "full" },
-    { ang: 5.6, dist: 34, scale: 0.92, sp: "ghost-bell", detail: "medium" },
+    { ang: 5.6, dist: 34, scale: 0.92, sp: "ghost-bell", detail: "full" },
   ].slice(0, Math.max(0, titans - (includeCenter ? 1 : 0)));
 
   for (const t of ring) {
@@ -550,19 +550,19 @@ export function createFungalForest(
 
   // Second scatter ring — smaller understory giants
   const under = [
-    { ang: 0.3, dist: 22, scale: 0.55, sp: "ink-trumpet" as FungusSpeciesId },
-    { ang: 1.1, dist: 26, scale: 0.5, sp: "solar-shelf" },
-    { ang: 2.0, dist: 24, scale: 0.6, sp: "ember-cap" },
-    { ang: 2.9, dist: 28, scale: 0.48, sp: "jade-parasol" },
-    { ang: 3.8, dist: 23, scale: 0.58, sp: "ghost-bell" },
-    { ang: 4.7, dist: 27, scale: 0.52, sp: "violet-titan" },
-    { ang: 5.5, dist: 25, scale: 0.45, sp: "ink-trumpet" },
+    { ang: 0.3, dist: 22, scale: 0.72, sp: "ink-trumpet" as FungusSpeciesId },
+    { ang: 1.1, dist: 26, scale: 0.7, sp: "solar-shelf" },
+    { ang: 2.0, dist: 24, scale: 0.78, sp: "ember-cap" },
+    { ang: 2.9, dist: 28, scale: 0.68, sp: "jade-parasol" },
+    { ang: 3.8, dist: 23, scale: 0.75, sp: "ghost-bell" },
+    { ang: 4.7, dist: 27, scale: 0.7, sp: "violet-titan" },
+    { ang: 5.5, dist: 25, scale: 0.65, sp: "ink-trumpet" },
   ];
   for (const t of under) {
     const pos = new Vector3(center.x + Math.cos(t.ang) * t.dist, 0, center.z + Math.sin(t.ang) * t.dist);
     const f = createGiantFungus(scene, pos, t.scale, t.sp as FungusSpeciesId, {
-      detail: "low",
-      satellites: false,
+      detail: "medium",
+      satellites: true,
       midSize: false,
     });
     breakable.push(...f.breakable);

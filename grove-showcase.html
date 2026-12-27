@@ -8,21 +8,26 @@
   </head>
   <body>
     <div id="hud">
-      <div class="tag">SPACE PIMP COMMANDER / GROK · HIGH-DETAIL GROVE</div>
-      <h1>Fungal Forest Showcase <span id="backend">…</span></h1>
-      <p>
-        Fungal forest: 6 species (violet titan, ember-cap, jade parasol, ghost-bell, ink-trumpet, solar-shelf).
-        Bigger centerpiece + titan ring + understory. Orbit/zoom · tap caps/gills/stems · dig ground.
-      </p>
-      <p id="status">Loading…</p>
-      <p id="action">Click / tap something breakable.</p>
-      <p class="hint">
-        Drag to orbit · pinch/wheel zoom · tap to break ·
-        <a href="./">game</a> ·
-        <a href="./havok-frontier.html">havok bench</a> ·
-        <a href="./combined-frontier.html">combined frontier</a>
-      </p>
+      <div class="hud-top">
+        <div class="tag">SPC / GROK · FUNGAL FOREST</div>
+        <button type="button" id="hudToggle" aria-label="Minimize panel" title="Minimize">−</button>
+      </div>
+      <div id="hudBody">
+        <h1>Fungal Forest <span id="backend">…</span></h1>
+        <p>
+          6 species · giant centerpiece · titan ring · understory. Drag orbit · pinch zoom ·
+          tap to break · dig ground.
+        </p>
+        <p id="status">Loading…</p>
+        <p id="action">Tap something breakable.</p>
+        <p class="hint">
+          <a href="./">game</a> ·
+          <a href="./havok-frontier.html">havok</a> ·
+          <a href="./combined-frontier.html">frontier</a>
+        </p>
+      </div>
     </div>
+    <button type="button" id="hudShow" class="hud-fab" aria-label="Show panel" title="Show info" hidden>ℹ</button>
     <canvas id="grove"></canvas>
     <script type="module" src="/src/grove/main.ts"></script>
   </body>

@@ -54,8 +54,8 @@ export function createHeroTree(scene: Scene, position: Vector3, scale = 1): Grov
         height: h,
         diameterTop: topR * 2,
         diameterBottom: radius * 2,
-        tessellation: 48,
-        subdivisions: 6,
+        tessellation: 64,
+        subdivisions: 8,
       },
       scene,
     );
@@ -87,8 +87,8 @@ export function createHeroTree(scene: Scene, position: Vector3, scale = 1): Grov
 
   // Major limbs + dense sub-branches + foliage
   let branchIdx = 0;
-  for (let ring = 0; ring < 8; ring++) {
-    const count = 8 + ring;
+  for (let ring = 0; ring < 10; ring++) {
+    const count = 9 + ring;
     for (let b = 0; b < count; b++) {
       const ang = (b / count) * Math.PI * 2 + ring * 0.35;
       const elev = 0.25 + ring * 0.05;
@@ -121,7 +121,7 @@ export function createHeroTree(scene: Scene, position: Vector3, scale = 1): Grov
         const fp = Vector3.Lerp(mid, end, f / 11);
         const fol = MeshBuilder.CreateIcoSphere(
           `fol-${branchIdx}-${f}`,
-          { radius: 0.95 + (f % 4) * 0.28, subdivisions: 3 },
+          { radius: 0.9 + (f % 4) * 0.28, subdivisions: 4 },
           scene,
         );
         fol.parent = root;
@@ -138,9 +138,9 @@ export function createHeroTree(scene: Scene, position: Vector3, scale = 1): Grov
   }
 
   // Dense upper crown
-  for (let c = 0; c < 48; c++) {
-    const a = (c / 48) * Math.PI * 2;
-    const crown = MeshBuilder.CreateIcoSphere(`crown-${c}`, { radius: 1.8 + (c % 5) * 0.28, subdivisions: 3 }, scene);
+  for (let c = 0; c < 64; c++) {
+    const a = (c / 64) * Math.PI * 2;
+    const crown = MeshBuilder.CreateIcoSphere(`crown-${c}`, { radius: 1.6 + (c % 5) * 0.25, subdivisions: 4 }, scene);
     crown.parent = root;
     crown.position.set(Math.cos(a) * (2.5 + (c % 3)), canopyBase + 1.5 + (c % 5) * 0.55, Math.sin(a) * (2.5 + (c % 3)));
     crown.material = leaves[c % leaves.length];

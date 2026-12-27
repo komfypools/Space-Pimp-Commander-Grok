@@ -22,7 +22,7 @@ function hash(x: number, y: number): number {
 
 /** Dense procedural bark albedo + rough variation. */
 export function barkMaterial(scene: Scene, name = "bark-hd"): PBRMaterial {
-  const albedo = noiseTexture(scene, name + "-alb", 512, (ctx, s) => {
+  const albedo = noiseTexture(scene, name + "-alb", 768, (ctx, s) => {
     const img = ctx.createImageData(s, s);
     for (let y = 0; y < s; y++) {
       for (let x = 0; x < s; x++) {
@@ -51,7 +51,7 @@ export function barkMaterial(scene: Scene, name = "bark-hd"): PBRMaterial {
 
 export function foliageMaterial(scene: Scene, hex: string, name: string): PBRMaterial {
   const base = Color3.FromHexString(hex);
-  const albedo = noiseTexture(scene, name + "-alb", 256, (ctx, s) => {
+  const albedo = noiseTexture(scene, name + "-alb", 384, (ctx, s) => {
     const img = ctx.createImageData(s, s);
     for (let y = 0; y < s; y++) {
       for (let x = 0; x < s; x++) {
@@ -75,7 +75,7 @@ export function foliageMaterial(scene: Scene, hex: string, name: string): PBRMat
 }
 
 export function soilMaterial(scene: Scene): PBRMaterial {
-  const albedo = noiseTexture(scene, "soil-alb", 512, (ctx, s) => {
+  const albedo = noiseTexture(scene, "soil-alb", 768, (ctx, s) => {
     const img = ctx.createImageData(s, s);
     for (let y = 0; y < s; y++) {
       for (let x = 0; x < s; x++) {

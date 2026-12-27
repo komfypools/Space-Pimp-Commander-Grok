@@ -23,6 +23,29 @@ const canvas = document.querySelector<HTMLCanvasElement>("#grove")!;
 const statusEl = document.querySelector<HTMLElement>("#status")!;
 const actionEl = document.querySelector<HTMLElement>("#action")!;
 const backendEl = document.querySelector<HTMLElement>("#backend")!;
+const hud = document.querySelector<HTMLElement>("#hud")!;
+const hudToggle = document.querySelector<HTMLButtonElement>("#hudToggle")!;
+const hudShow = document.querySelector<HTMLButtonElement>("#hudShow")!;
+function setHudCollapsed(collapsed: boolean) {
+  hud.classList.toggle("collapsed", collapsed);
+  hud.hidden = collapsed;
+  hudShow.hidden = !collapsed;
+  try {
+    localStorage.setItem("spc-grove-hud", collapsed ? "0" : "1");
+  } catch (_) {}
+}
+hudToggle.addEventListener("click", (e) => {
+  e.stopPropagation();
+  setHudCollapsed(true);
+});
+hudShow.addEventListener("click", (e) => {
+  e.stopPropagation();
+  setHudCollapsed(false);
+});
+try {
+  if (localStorage.getItem("spc-grove-hud") === "0") setHudCollapsed(true);
+} catch (_) {}
+
 
 function setStatus(msg: string) {
   statusEl.textContent = msg;
@@ -48,7 +71,7 @@ async function main() {
   const engine = await createEngine();
   const mobile = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
   // Prefer sharpness over potato scaling on S23-class devices
-  engine.setHardwareScalingLevel(mobile ? 1.1 : 1.0);
+  engine.setHardwareScalingLevel(mobile ? 1.05 : 1.0);
 
   const scene = new Scene(engine);
   scene.clearColor = new Color4(0.62, 0.55, 0.62, 1);
@@ -148,7 +171,7 @@ async function main() {
     sg.darkness = 0.35;
     let added = 0;
     for (const m of shadowCasters) {
-      if (added > (mobile ? 100 : 180)) break;
+      if (added > (mobile ? 120 : 220)) break;
       sg.addShadowCaster(m, false);
       added++;
     }

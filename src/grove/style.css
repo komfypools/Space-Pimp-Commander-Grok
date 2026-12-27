@@ -18,12 +18,49 @@ body { margin: 0; overflow: hidden; }
   left: 12px;
   top: 12px;
   z-index: 5;
-  width: min(420px, calc(100vw - 24px));
-  padding: 14px 16px;
+  width: min(400px, calc(100vw - 24px));
   border-radius: 14px;
   border: 1px solid #4d7a62;
   background: #102018e8;
   backdrop-filter: blur(12px);
+  overflow: hidden;
+}
+.hud-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px 0;
+}
+#hudBody { padding: 6px 16px 14px; }
+#hud.collapsed #hudBody { display: none; }
+#hud.collapsed {
+  width: auto;
+  padding-bottom: 8px;
+}
+#hudToggle, .hud-fab {
+  border: 1px solid #4d7a62;
+  background: #1a3228;
+  color: #8ed5b6;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+#hudToggle:active, .hud-fab:active { background: #2a4a3a; }
+.hud-fab {
+  position: fixed;
+  left: 12px;
+  top: 12px;
+  z-index: 6;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  font-size: 16px;
 }
 .tag {
   font-size: 10px;
@@ -33,7 +70,7 @@ body { margin: 0; overflow: hidden; }
 }
 h1 {
   margin: 6px 0;
-  font-size: 20px;
+  font-size: 18px;
 }
 p, #status, #action {
   font-size: 12px;
