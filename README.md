@@ -16,6 +16,11 @@ The first criminal-frontier gameplay slice is wired into Booty Bay: a drivable K
 
 This is still an early environment integration, not the finished art direction or final asset library. Copperbluff Main Street is the preferred candidate for the long-term modular town kit; the current imported scene remains a rapid blockout. The Loose Goose loads a saloon facade with a bar, mirrored back-bar, card tables, chairs, piano, stove and spittoon. Its batwing doors animate and respond to E when approached. See [ASSET_PIPELINE.md](./ASSET_PIPELINE.md) and [ASSET_COMPARISON.md](./docs/ASSET_COMPARISON.md).
 
+## High-detail grove showcase
+
+- [Alien Grove Showcase](./grove-showcase.html) — breakable hero tree, fungi, crystals, diggable ground (Grok)
+- Notes: [docs/GROVE_SHOWCASE_AND_LIBS.md](./docs/GROVE_SHOWCASE_AND_LIBS.md)
+
 ## Graphics + physics benchmark
 
 - [Combined frontier](./combined-frontier.html) — voxel + HIGH scene / FX campaign

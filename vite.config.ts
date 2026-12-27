@@ -13,6 +13,7 @@ export default defineConfig({
         graphicsFrontier: resolve(process.cwd(), "graphics-frontier.html"),
         combinedFrontier: resolve(process.cwd(), "combined-frontier.html"),
         havokFrontier: resolve(process.cwd(), "havok-frontier.html"),
+        groveShowcase: resolve(process.cwd(), "grove-showcase.html"),
       },
     },
   },
