@@ -47,7 +47,7 @@ async function main() {
   const engine = await createEngine();
   const mobile = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
   // Prefer sharpness over potato scaling on S23-class devices
-  engine.setHardwareScalingLevel(mobile ? 1.15 : 1.0);
+  engine.setHardwareScalingLevel(mobile ? 1.1 : 1.0);
 
   const scene = new Scene(engine);
   scene.clearColor = new Color4(0.42, 0.55, 0.62, 1);
@@ -112,6 +112,11 @@ async function main() {
     { x: -24, z: -12, s: 0.6 },
     { x: 10, z: 30, s: 0.7 },
     { x: 26, z: 18, s: 0.55 },
+    { x: -28, z: 16, s: 0.7 },
+    { x: 22, z: -16, s: 0.65 },
+    { x: -6, z: 32, s: 0.85 },
+    { x: 30, z: 6, s: 0.5 },
+    { x: -18, z: -22, s: 0.72 },
   ];
   for (const t of ring) {
     const gt = createGroveTree(scene, new Vector3(t.x, 0, t.z), t.s);
@@ -132,13 +137,13 @@ async function main() {
 
   // Shadows (selective — hero + some trunks)
   try {
-    const sg = new ShadowGenerator(mobile ? 1536 : 2048, sun);
+    const sg = new ShadowGenerator(mobile ? 2048 : 4096, sun);
     sg.useBlurExponentialShadowMap = true;
     sg.blurKernel = 16;
     sg.darkness = 0.35;
     let added = 0;
     for (const m of shadowCasters) {
-      if (added > (mobile ? 40 : 70)) break;
+      if (added > (mobile ? 80 : 140)) break;
       sg.addShadowCaster(m, false);
       added++;
     }
@@ -158,7 +163,7 @@ async function main() {
 
   // Double-tap / pick still works; drag orbits
   setStatus(
-    `HD grove ready · ${scene.meshes.length} meshes · drag to orbit · pinch/wheel zoom · tap to break / dig`,
+    `HD grove · ${scene.meshes.length} meshes · hand-authored Babylon procedural (no external tree lib yet) · orbit/zoom · tap break/dig`,
   );
 
   engine.runRenderLoop(() => scene.render());

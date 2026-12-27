@@ -30,3 +30,20 @@ Hybrid mesh showcase first; Vlox terrain port is a follow-up (upstream already h
 ## Decision
 This showcase uses **hand-authored procedural Babylon meshes** for visible quality and part metadata immediately.
 Next upgrades: Vlox dig terrain, GLB from ProcThreeTree/TurboTwig, TopoTopo fracture for crystals, limited Havok on broken parts.
+
+## Current generator (important)
+
+**No external procedural library is wired yet.**
+
+The grove is **hand-authored Babylon.js geometry**:
+- `MeshBuilder` cylinders / tubes / icospheres
+- Canvas `DynamicTexture` noise for bark/soil/leaves
+- Part metadata for breakables
+
+Benchmarks (combined-frontier / Havok) proved S23 can hold **HIGH** load and large triangle counts. This showcase is being scaled up toward that budget.
+
+**Next library integrations to qualify (not done):**
+1. ProcThreeTree / TurboTwig → GLB hero trees
+2. Babylon NodeGeometry for structured procedural meshes
+3. Vlox for true diggable voxel terrain (port from shared SPC)
+4. TopoTopo for crystal fracture

@@ -19,7 +19,7 @@ function branchTube(
   const path = curve.getPoints();
   const mesh = MeshBuilder.CreateTube(
     name,
-    { path, radius, tessellation: tess, cap: 3, updatable: false },
+    { path, radius, tessellation: Math.max(tess, 12), cap: 3, updatable: false },
     scene,
   );
   mesh.material = mat;
@@ -54,8 +54,8 @@ export function createHeroTree(scene: Scene, position: Vector3, scale = 1): Grov
         height: h,
         diameterTop: topR * 2,
         diameterBottom: radius * 2,
-        tessellation: 28,
-        subdivisions: 4,
+        tessellation: 48,
+        subdivisions: 6,
       },
       scene,
     );
@@ -79,7 +79,7 @@ export function createHeroTree(scene: Scene, position: Vector3, scale = 1): Grov
       new Vector3(Math.cos(ang) * 4.2, 0.4, Math.sin(ang) * 4.2),
       new Vector3(Math.cos(ang) * 5.5, 0.05, Math.sin(ang) * 5.5),
     ];
-    const rootMesh = branchTube(scene, `buttress-${r}`, pts, 0.55 - r * 0.02, 12, bark);
+    const rootMesh = branchTube(scene, `buttress-${r}`, pts, 0.55 - r * 0.02, 16, bark);
     rootMesh.parent = root;
     rootMesh.metadata = { grovePart: "trunk", breakable: false };
     shadowCasters.push(rootMesh);
@@ -87,8 +87,8 @@ export function createHeroTree(scene: Scene, position: Vector3, scale = 1): Grov
 
   // Major limbs + dense sub-branches + foliage
   let branchIdx = 0;
-  for (let ring = 0; ring < 6; ring++) {
-    const count = 6 + ring;
+  for (let ring = 0; ring < 8; ring++) {
+    const count = 8 + ring;
     for (let b = 0; b < count; b++) {
       const ang = (b / count) * Math.PI * 2 + ring * 0.35;
       const elev = 0.25 + ring * 0.05;
@@ -104,7 +104,7 @@ export function createHeroTree(scene: Scene, position: Vector3, scale = 1): Grov
       shadowCasters.push(limb);
 
       // Sub twigs
-      for (let t = 0; t < 3; t++) {
+      for (let t = 0; t < 5; t++) {
         const tAng = ang + (t - 1) * 0.4;
         const twStart = Vector3.Lerp(mid, end, 0.3 + t * 0.2);
         const twEnd = twStart.add(
@@ -117,11 +117,11 @@ export function createHeroTree(scene: Scene, position: Vector3, scale = 1): Grov
       }
 
       // Foliage cloud along limb
-      for (let f = 0; f < 7; f++) {
-        const fp = Vector3.Lerp(mid, end, f / 6);
+      for (let f = 0; f < 12; f++) {
+        const fp = Vector3.Lerp(mid, end, f / 11);
         const fol = MeshBuilder.CreateIcoSphere(
           `fol-${branchIdx}-${f}`,
-          { radius: 1.1 + (f % 3) * 0.35, subdivisions: 2 },
+          { radius: 0.95 + (f % 4) * 0.28, subdivisions: 3 },
           scene,
         );
         fol.parent = root;
@@ -138,9 +138,9 @@ export function createHeroTree(scene: Scene, position: Vector3, scale = 1): Grov
   }
 
   // Dense upper crown
-  for (let c = 0; c < 24; c++) {
-    const a = (c / 24) * Math.PI * 2;
-    const crown = MeshBuilder.CreateIcoSphere(`crown-${c}`, { radius: 2.2 + (c % 4) * 0.3, subdivisions: 2 }, scene);
+  for (let c = 0; c < 48; c++) {
+    const a = (c / 48) * Math.PI * 2;
+    const crown = MeshBuilder.CreateIcoSphere(`crown-${c}`, { radius: 1.8 + (c % 5) * 0.28, subdivisions: 3 }, scene);
     crown.parent = root;
     crown.position.set(Math.cos(a) * (2.5 + (c % 3)), canopyBase + 1.5 + (c % 5) * 0.55, Math.sin(a) * (2.5 + (c % 3)));
     crown.material = leaves[c % leaves.length];
@@ -162,7 +162,7 @@ export function createGroveTree(scene: Scene, position: Vector3, scale: number):
 
   const trunk = MeshBuilder.CreateCylinder(
     "gt-trunk",
-    { height: 10, diameterTop: 0.45, diameterBottom: 1.4, tessellation: 20, subdivisions: 3 },
+    { height: 10, diameterTop: 0.45, diameterBottom: 1.4, tessellation: 32, subdivisions: 5 },
     scene,
   );
   trunk.position.y = 5;
@@ -171,7 +171,7 @@ export function createGroveTree(scene: Scene, position: Vector3, scale: number):
   trunk.metadata = { grovePart: "trunk", breakable: false };
   shadowCasters.push(trunk);
 
-  for (let i = 0; i < 8; i++) {
+  for (let i = 0; i < 12; i++) {
     const ang = (i / 8) * Math.PI * 2;
     const pts = [
       new Vector3(Math.cos(ang) * 0.5, 5 + i * 0.35, Math.sin(ang) * 0.5),
@@ -182,8 +182,8 @@ export function createGroveTree(scene: Scene, position: Vector3, scale: number):
     br.parent = root;
     br.metadata = { grovePart: "branch", breakable: true, hp: 1 };
     breakable.push(br);
-    for (let f = 0; f < 4; f++) {
-      const fol = MeshBuilder.CreateIcoSphere(`gt-fol-${i}-${f}`, { radius: 1.1, subdivisions: 2 }, scene);
+    for (let f = 0; f < 8; f++) {
+      const fol = MeshBuilder.CreateIcoSphere(`gt-fol-${i}-${f}`, { radius: 0.95 + (f%3)*0.15, subdivisions: 3 }, scene);
       fol.parent = root;
       fol.position.set(Math.cos(ang) * (2 + f * 0.5), 5.5 + f * 0.2, Math.sin(ang) * (2 + f * 0.5));
       fol.material = leaf;

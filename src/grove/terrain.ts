@@ -9,7 +9,7 @@ export interface GroveTerrain {
 export function createGroveTerrain(scene: Scene): GroveTerrain {
   const ground = MeshBuilder.CreateGround(
     "grove-ground",
-    { width: 140, height: 140, subdivisions: 192, updatable: true },
+    { width: 140, height: 140, subdivisions: 320, updatable: true },
     scene,
   );
   ground.material = soilMaterial(scene);
@@ -76,8 +76,8 @@ export function createGroveTerrain(scene: Scene): GroveTerrain {
 export function scatterGroundCover(scene: Scene, shadowCasters: Mesh[]) {
   const pebbleMat = makePbr(scene, "pebble-hd", "#6a6460", { roughness: 0.92 });
   const litter = makePbr(scene, "litter-hd", "#3d5a28", { roughness: 0.88 });
-  for (let i = 0; i < 160; i++) {
-    const rock = MeshBuilder.CreateIcoSphere(`pebble-${i}`, { radius: 0.2 + (i % 7) * 0.08, subdivisions: 2 }, scene);
+  for (let i = 0; i < 280; i++) {
+    const rock = MeshBuilder.CreateIcoSphere(`pebble-${i}`, { radius: 0.2 + (i % 7) * 0.08, subdivisions: 3 }, scene);
     rock.position.set((Math.random() - 0.5) * 100, 0.5, (Math.random() - 0.5) * 100);
     rock.scaling.y = 0.4 + Math.random() * 0.3;
     rock.material = i % 3 === 0 ? litter : pebbleMat;

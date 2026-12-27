@@ -19,7 +19,7 @@ export function createFungiCluster(scene: Scene, position: Vector3, seed = 0): F
     { stem: "#e8dcc8", cap: "#c43b6e", gill: "#ffe8f0", stemH: 2.0, capD: 2.4 },
   ];
 
-  for (let i = 0; i < 6; i++) {
+  for (let i = 0; i < 9; i++) {
     const sp = species[(seed + i) % species.length];
     const ox = Math.cos((i / 6) * Math.PI * 2) * (1.1 + (i % 3) * 0.25);
     const oz = Math.sin((i / 6) * Math.PI * 2) * (1.1 + (i % 3) * 0.25);
@@ -29,7 +29,7 @@ export function createFungiCluster(scene: Scene, position: Vector3, seed = 0): F
 
     const stem = MeshBuilder.CreateCylinder(
       `fungus-stem-${seed}-${i}`,
-      { height: sp.stemH, diameterTop: 0.32, diameterBottom: 0.5, tessellation: 16, subdivisions: 2 },
+      { height: sp.stemH, diameterTop: 0.32, diameterBottom: 0.5, tessellation: 32, subdivisions: 4 },
       scene,
     );
     stem.parent = root;
@@ -40,7 +40,7 @@ export function createFungiCluster(scene: Scene, position: Vector3, seed = 0): F
     // Domed cap = scaled sphere + underside disc
     const cap = MeshBuilder.CreateSphere(
       `fungus-cap-${seed}-${i}`,
-      { diameter: sp.capD, segments: 24 },
+      { diameter: sp.capD, segments: 36 },
       scene,
     );
     cap.parent = root;
@@ -51,7 +51,7 @@ export function createFungiCluster(scene: Scene, position: Vector3, seed = 0): F
 
     const gills = MeshBuilder.CreateCylinder(
       `fungus-gill-${seed}-${i}`,
-      { height: 0.06, diameter: sp.capD * 0.88, tessellation: 24 },
+      { height: 0.06, diameter: sp.capD * 0.88, tessellation: 32 },
       scene,
     );
     gills.parent = cap;
@@ -75,7 +75,7 @@ export function createFungiCluster(scene: Scene, position: Vector3, seed = 0): F
   const slime = foliageMaterial(scene, "#4ec49a", `slime-${seed}`);
   slime.emissiveColor.set(0.05, 0.15, 0.1);
   slime.emissiveIntensity = 0.25;
-  for (let i = 0; i < 12; i++) {
+  for (let i = 0; i < 20; i++) {
     const dot = MeshBuilder.CreateSphere(`colony-${seed}-${i}`, { diameter: 0.2 + (i % 4) * 0.07, segments: 8 }, scene);
     dot.parent = root;
     dot.position.set((Math.random() - 0.5) * 3.5, 0.06, (Math.random() - 0.5) * 3.5);
