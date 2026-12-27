@@ -15,7 +15,7 @@ import {
 import { createHeroTree, createGroveTree } from "./procedural-tree";
 import { createFungiCluster } from "./procedural-fungi";
 import { createCrystalCluster } from "./procedural-crystals";
-import { createGiantFungus } from "./procedural-giant-fungus";
+import { createFungalForest } from "./procedural-giant-fungus";
 import { createGroveTerrain, scatterGroundCover } from "./terrain";
 import { installGroveInteraction } from "./interaction";
 
@@ -51,7 +51,7 @@ async function main() {
   engine.setHardwareScalingLevel(mobile ? 1.1 : 1.0);
 
   const scene = new Scene(engine);
-  scene.clearColor = new Color4(0.48, 0.55, 0.62, 1);
+  scene.clearColor = new Color4(0.62, 0.55, 0.62, 1);
   scene.ambientColor = new Color3(0.25, 0.28, 0.3);
   scene.fogMode = Scene.FOGMODE_EXP2;
   scene.fogDensity = 0.0065;
@@ -66,13 +66,13 @@ async function main() {
     "orbit",
     -Math.PI / 2.3,
     1.15,
-    48,
-    new Vector3(0, 14, 4),
+    62,
+    new Vector3(0, 18, 4),
     scene,
   );
   camera.attachControl(canvas, true);
   camera.lowerRadiusLimit = 8;
-  camera.upperRadiusLimit = 120;
+  camera.upperRadiusLimit = 180;
   camera.lowerBetaLimit = 0.2;
   camera.upperBetaLimit = Math.PI / 2.05;
   camera.wheelPrecision = 25;
@@ -100,12 +100,12 @@ async function main() {
   const shadowCasters: Mesh[] = [];
   scatterGroundCover(scene, shadowCasters);
 
-  setStatus("Raising giant alien fungus…");
-  const titan = createGiantFungus(scene, new Vector3(0, 0, 4), 1.15);
-  shadowCasters.push(...titan.shadowCasters);
+  setStatus("Raising fungal forest (6 species · titans)…");
+  const forest = createFungalForest(scene, new Vector3(0, 0, 4), { titans: 10, includeCenterpiece: true });
+  shadowCasters.push(...forest.shadowCasters);
 
   setStatus("Growing high-detail hero tree…");
-  const hero = createHeroTree(scene, new Vector3(-22, 0, 18), 1.05);
+  const hero = createHeroTree(scene, new Vector3(-32, 0, 28), 1.05);
   shadowCasters.push(...hero.shadowCasters);
 
   setStatus("Planting grove…");
@@ -148,7 +148,7 @@ async function main() {
     sg.darkness = 0.35;
     let added = 0;
     for (const m of shadowCasters) {
-      if (added > (mobile ? 80 : 140)) break;
+      if (added > (mobile ? 100 : 180)) break;
       sg.addShadowCaster(m, false);
       added++;
     }
@@ -168,7 +168,7 @@ async function main() {
 
   // Double-tap / pick still works; drag orbits
   setStatus(
-    `Giant alien fungus grove · ${scene.meshes.length} meshes · orbit/zoom · tap cap/gills/stem to break · dig ground`,
+    `Fungal forest · ${scene.meshes.length} meshes · ${forest.count} giants · 6 species · orbit/zoom · tap to break`,
   );
 
   engine.runRenderLoop(() => scene.render());
