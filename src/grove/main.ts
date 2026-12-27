@@ -15,6 +15,7 @@ import {
 import { createHeroTree, createGroveTree } from "./procedural-tree";
 import { createFungiCluster } from "./procedural-fungi";
 import { createCrystalCluster } from "./procedural-crystals";
+import { createGiantFungus } from "./procedural-giant-fungus";
 import { createGroveTerrain, scatterGroundCover } from "./terrain";
 import { installGroveInteraction } from "./interaction";
 
@@ -50,7 +51,7 @@ async function main() {
   engine.setHardwareScalingLevel(mobile ? 1.1 : 1.0);
 
   const scene = new Scene(engine);
-  scene.clearColor = new Color4(0.42, 0.55, 0.62, 1);
+  scene.clearColor = new Color4(0.48, 0.55, 0.62, 1);
   scene.ambientColor = new Color3(0.25, 0.28, 0.3);
   scene.fogMode = Scene.FOGMODE_EXP2;
   scene.fogDensity = 0.0065;
@@ -65,8 +66,8 @@ async function main() {
     "orbit",
     -Math.PI / 2.3,
     1.15,
-    42,
-    new Vector3(0, 10, 6),
+    48,
+    new Vector3(0, 14, 4),
     scene,
   );
   camera.attachControl(canvas, true);
@@ -99,8 +100,12 @@ async function main() {
   const shadowCasters: Mesh[] = [];
   scatterGroundCover(scene, shadowCasters);
 
+  setStatus("Raising giant alien fungus…");
+  const titan = createGiantFungus(scene, new Vector3(0, 0, 4), 1.15);
+  shadowCasters.push(...titan.shadowCasters);
+
   setStatus("Growing high-detail hero tree…");
-  const hero = createHeroTree(scene, new Vector3(0, 0, 6), 1.2);
+  const hero = createHeroTree(scene, new Vector3(-22, 0, 18), 1.05);
   shadowCasters.push(...hero.shadowCasters);
 
   setStatus("Planting grove…");
@@ -163,7 +168,7 @@ async function main() {
 
   // Double-tap / pick still works; drag orbits
   setStatus(
-    `HD grove · ${scene.meshes.length} meshes · hand-authored Babylon procedural (no external tree lib yet) · orbit/zoom · tap break/dig`,
+    `Giant alien fungus grove · ${scene.meshes.length} meshes · orbit/zoom · tap cap/gills/stem to break · dig ground`,
   );
 
   engine.runRenderLoop(() => scene.render());
