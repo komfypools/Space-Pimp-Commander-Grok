@@ -3,34 +3,21 @@
 <head>
 <meta charset="UTF-8"/>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"/>
-<title>SPC — Library biota (ez-tree + icomesh)</title>
+<title>SPC — ez-tree library (fixed)</title>
 <style>
-html,body{margin:0;height:100%;background:#0a100c;overflow:hidden;font-family:system-ui,sans-serif}
+html,body{margin:0;height:100%;background:#0a1210;overflow:hidden;font-family:system-ui,sans-serif}
 #c{width:100%;height:100%;display:block;touch-action:none}
-#hud{position:fixed;left:12px;top:12px;z-index:10;max-width:min(400px,calc(100vw - 24px));background:rgba(8,18,12,.9);color:#d8ffe8;border:1px solid rgba(80,200,140,.35);border-radius:10px;padding:10px 12px;font-size:13px;line-height:1.35;backdrop-filter:blur(10px)}
-#hud.collapsed #body{display:none}
-.tag{font-size:11px;color:#6dffb0;letter-spacing:.04em;text-transform:uppercase}
-.row{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+#hud{position:fixed;left:12px;top:12px;z-index:5;max-width:min(400px,calc(100vw - 24px));background:rgba(8,18,12,.92);color:#d8ffe8;border:1px solid rgba(80,200,140,.35);border-radius:10px;padding:10px 12px;font-size:13px}
+#status{color:#9effc8;margin:6px 0;white-space:pre-line}
 button{background:rgba(30,120,80,.55);border:1px solid rgba(100,220,160,.4);color:#e8fff4;border-radius:6px;padding:6px 10px;cursor:pointer;font-size:12px}
-#toggle{float:right;width:28px;height:28px;padding:0}
-.hint{color:#8ab8a0;font-size:12px;margin-top:8px}
-#status{color:#9effc8;margin:6px 0}
 </style>
 </head>
 <body>
 <div id="hud">
-  <button type="button" id="toggle" title="Minimize">−</button>
-  <div class="tag">SPC / GROK · real libraries</div>
-  <div id="body">
-    <h1 style="margin:6px 0;font-size:16px">ez-tree + icomesh biota</h1>
-    <p><strong>Yes — libraries:</strong> <code>@dgreenheck/ez-tree</code> (procedural trees/fungal variants + bark/leaf textures), <code>icomesh</code> (geodesic microbe cores), <code>three</code>.</p>
-    <p id="status">Loading libraries…</p>
-    <div class="row">
-      <button type="button" id="regen">Regenerate</button>
-      <button type="button" id="orbit">Auto-orbit</button>
-    </div>
-    <p class="hint">Drag orbit · scroll zoom · − hides HUD</p>
-  </div>
+  <div style="font-size:11px;color:#6dffb0;text-transform:uppercase">Library: @dgreenheck/ez-tree</div>
+  <h1 style="margin:6px 0;font-size:16px">ez-tree procedural (fixed API)</h1>
+  <p id="status">Loading…</p>
+  <button type="button" id="regen">Regenerate seeds</button>
 </div>
 <canvas id="c"></canvas>
 <script type="importmap">
@@ -38,212 +25,49 @@ button{background:rgba(30,120,80,.55);border:1px solid rgba(100,220,160,.4);colo
   "imports": {
     "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
     "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/",
-    "@dgreenheck/ez-tree": "https://cdn.jsdelivr.net/npm/@dgreenheck/ez-tree@1.1.0/build/ez-tree.es.js",
-    "icomesh": "https://cdn.jsdelivr.net/npm/icomesh@1.1.0/+esm"
+    "@dgreenheck/ez-tree": "https://cdn.jsdelivr.net/npm/@dgreenheck/ez-tree@1.1.0/build/ez-tree.es.js"
   }
 }
 </script>
 <script type="module">
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { Tree, BarkType, LeafType } from '@dgreenheck/ez-tree';
-import icomesh from 'icomesh';
+import { Tree } from '@dgreenheck/ez-tree';
 
 const canvas = document.getElementById('c');
 const statusEl = document.getElementById('status');
-const hud = document.getElementById('hud');
-document.getElementById('toggle').onclick = () => {
-  hud.classList.toggle('collapsed');
-  try { localStorage.setItem('spc-lib-hud', hud.classList.contains('collapsed') ? '1' : '0'); } catch(e){}
-};
-try { if (localStorage.getItem('spc-lib-hud') === '1') hud.classList.add('collapsed'); } catch(e){}
-
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.setSize(innerWidth, innerHeight);
-renderer.outputColorSpace = THREE.SRGBColorSpace;
-renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.05;
 renderer.shadowMap.enabled = true;
-
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x0a1210);
-scene.fog = new THREE.FogExp2(0x0a1210, 0.012);
-
+scene.fog = new THREE.FogExp2(0x0a1210, 0.015);
 const camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.1, 200);
-camera.position.set(18, 12, 22);
-
+camera.position.set(16, 12, 20);
 const controls = new OrbitControls(camera, canvas);
-controls.target.set(0, 4, 0);
+controls.target.set(0, 5, 0);
 controls.enableDamping = true;
-controls.maxPolarAngle = Math.PI * 0.49;
-
-const hemi = new THREE.HemisphereLight(0xb8ffd0, 0x1a1008, 0.55);
-scene.add(hemi);
-const sun = new THREE.DirectionalLight(0xfff2e0, 1.4);
-sun.position.set(20, 30, 10);
+scene.add(new THREE.HemisphereLight(0xb8ffd0, 0x1a1008, 0.6));
+const sun = new THREE.DirectionalLight(0xfff2e0, 1.3);
+sun.position.set(15, 25, 10);
 sun.castShadow = true;
-sun.shadow.mapSize.set(2048, 2048);
-sun.shadow.camera.near = 1;
-sun.shadow.camera.far = 80;
-sun.shadow.camera.left = -30;
-sun.shadow.camera.right = 30;
-sun.shadow.camera.top = 30;
-sun.shadow.camera.bottom = -30;
 scene.add(sun);
-const pink = new THREE.PointLight(0xff66aa, 40, 40);
-pink.position.set(-8, 6, 4);
-scene.add(pink);
-const teal = new THREE.PointLight(0x44ffcc, 25, 35);
-teal.position.set(6, 4, -6);
-scene.add(teal);
-
-// Ground
 const ground = new THREE.Mesh(
-  new THREE.CircleGeometry(40, 64),
-  new THREE.MeshStandardMaterial({ color: 0x1a1810, roughness: 0.95, metalness: 0.05 })
+  new THREE.CircleGeometry(35, 48),
+  new THREE.MeshStandardMaterial({ color: 0x1a1810, roughness: 0.95 })
 );
 ground.rotation.x = -Math.PI / 2;
 ground.receiveShadow = true;
 scene.add(ground);
 
-const biota = new THREE.Group();
-scene.add(biota);
+const group = new THREE.Group();
+scene.add(group);
 
-function rand(a, b) { return a + Math.random() * (b - a); }
-
-/** ez-tree fungal / alien variants — library generates mesh + bark/leaf textures */
-function addEzTree(x, z, kind) {
-  const tree = new Tree();
-  tree.options.seed = (Math.random() * 1e9) | 0;
-
-  if (kind === 'fungal') {
-    // Short fat "mushroom-tree" silhouette via library params
-    tree.options.trunk.length = rand(2.5, 5);
-    tree.options.trunk.radius = rand(0.35, 0.55);
-    tree.options.branch.levels = 2;
-    tree.options.branch.childCount = [3, 2, 0];
-    tree.options.branch.length = [0.7, 0.55, 0.4];
-    tree.options.branch.radius = [0.85, 0.7, 0.5];
-    tree.options.branch.angle = rand(25, 55);
-    tree.options.leaves.type = LeafType.Oak;
-    tree.options.leaves.count = 30;
-    tree.options.leaves.size = rand(2.2, 3.5);
-    tree.options.leaves.tint = new THREE.Color().setHSL(rand(0.85, 1.05) % 1, 0.65, 0.45);
-    tree.options.bark.type = BarkType.Willow;
-    tree.options.bark.tint = new THREE.Color(0x8a6a50);
-  } else if (kind === 'coral') {
-    tree.options.trunk.length = rand(4, 8);
-    tree.options.trunk.radius = rand(0.12, 0.22);
-    tree.options.branch.levels = 4;
-    tree.options.branch.childCount = [4, 3, 3, 2];
-    tree.options.branch.length = [0.9, 0.75, 0.6, 0.45];
-    tree.options.branch.angle = rand(40, 70);
-    tree.options.leaves.count = 5;
-    tree.options.leaves.size = 1.2;
-    tree.options.leaves.tint = new THREE.Color().setHSL(rand(0.9, 0.98), 0.7, 0.5);
-    tree.options.bark.type = BarkType.Birch;
-    tree.options.bark.tint = new THREE.Color(0xff88aa);
-  } else {
-    // classic forest
-    tree.options.trunk.length = rand(8, 14);
-    tree.options.branch.levels = 3;
-    tree.options.leaves.type = LeafType.Ash;
-    tree.options.leaves.count = 25;
-    tree.options.bark.type = BarkType.Oak;
-  }
-
-  tree.generate();
-  tree.position.set(x, 0, z);
-  tree.traverse((o) => {
-    if (o.isMesh) {
-      o.castShadow = true;
-      o.receiveShadow = true;
-    }
-  });
-  biota.add(tree);
-  return tree;
-}
-
-/** icomesh library — dense geodesic shell as microbe body, textured */
-function addMicrobe(x, y, z, scale) {
-  const order = 3 + ((Math.random() * 2) | 0); // 3–4 subdivisions from library
-  const { vertices, triangles } = icomesh(order);
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.BufferAttribute(vertices, 3));
-  geo.setIndex(new THREE.BufferAttribute(triangles, 1));
-  geo.computeVertexNormals();
-
-  // Organic displacement on library mesh
-  const pos = geo.attributes.position;
-  const seed = Math.random() * 20;
-  for (let i = 0; i < pos.count; i++) {
-    const vx = pos.getX(i), vy = pos.getY(i), vz = pos.getZ(i);
-    const n = 1 + 0.12 * Math.sin(vx * 6 + seed) * Math.cos(vy * 5) * Math.sin(vz * 4);
-    pos.setXYZ(i, vx * n * scale, vy * n * scale, vz * n * scale);
-  }
-  pos.needsUpdate = true;
-  geo.computeVertexNormals();
-
-  // Procedural canvas texture (spots / membrane) — still not hand mesh
-  const tex = makeMicrobeTexture();
-  const mat = new THREE.MeshPhysicalMaterial({
-    map: tex,
-    color: new THREE.Color().setHSL(rand(0.0, 1.0), 0.55, 0.45),
-    roughness: 0.35,
-    metalness: 0.05,
-    transmission: 0.25,
-    thickness: 0.4,
-    transparent: true,
-    opacity: 0.92,
-    emissive: new THREE.Color().setHSL(rand(0.0, 1.0), 0.6, 0.08),
-  });
-  const mesh = new THREE.Mesh(geo, mat);
-  mesh.position.set(x, y, z);
-  mesh.castShadow = true;
-  biota.add(mesh);
-
-  // Spike shell using same icomesh verts as ray directions
-  const spikeMat = new THREE.MeshStandardMaterial({
-    color: 0xff6688, roughness: 0.4, emissive: 0x331018
-  });
-  const spikeCount = Math.min(24, Math.floor(pos.count / 8));
-  for (let s = 0; s < spikeCount; s++) {
-    const i = (s * 7) % pos.count;
-    const dir = new THREE.Vector3(pos.getX(i), pos.getY(i), pos.getZ(i)).normalize();
-    const spike = new THREE.Mesh(
-      new THREE.ConeGeometry(0.04 * scale, 0.22 * scale, 5),
-      spikeMat
-    );
-    spike.position.copy(dir.multiplyScalar(scale * 0.95));
-    spike.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.clone().normalize());
-    mesh.add(spike);
-  }
-  return mesh;
-}
-
-function makeMicrobeTexture() {
-  const c = document.createElement('canvas');
-  c.width = c.height = 256;
-  const g = c.getContext('2d');
-  g.fillStyle = '#c08090';
-  g.fillRect(0, 0, 256, 256);
-  for (let i = 0; i < 80; i++) {
-    g.fillStyle = `hsla(${Math.random() * 360},60%,${40 + Math.random() * 30}%,0.5)`;
-    g.beginPath();
-    g.arc(Math.random() * 256, Math.random() * 256, 4 + Math.random() * 18, 0, Math.PI * 2);
-    g.fill();
-  }
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  return t;
-}
-
-function clearBiota() {
-  while (biota.children.length) {
-    const o = biota.children[0];
-    biota.remove(o);
-    o.traverse?.((m) => {
+function clear() {
+  while (group.children.length) {
+    const o = group.children.pop();
+    o.traverse((m) => {
       m.geometry?.dispose?.();
       if (m.material) {
         if (Array.isArray(m.material)) m.material.forEach((x) => x.dispose?.());
@@ -254,62 +78,51 @@ function clearBiota() {
 }
 
 function build() {
-  clearBiota();
-  statusEl.textContent = 'Generating via ez-tree + icomesh…';
+  clear();
+  statusEl.textContent = 'Generating with ez-tree…';
   const t0 = performance.now();
-
-  // Library fungi / trees
-  const kinds = ['fungal', 'fungal', 'coral', 'fungal', 'classic', 'coral', 'fungal', 'classic'];
-  for (let i = 0; i < kinds.length; i++) {
-    const a = (i / kinds.length) * Math.PI * 2 + rand(-0.2, 0.2);
-    const r = rand(4, 14);
-    addEzTree(Math.cos(a) * r, Math.sin(a) * r, kinds[i]);
+  let ok = 0, err = 0;
+  for (let i = 0; i < 9; i++) {
+    try {
+      const tree = new Tree();
+      // Only mutate documented fields with correct shapes
+      tree.options.seed = (Math.random() * 1e9) | 0;
+      tree.options.branch.levels = 2 + (i % 2);
+      tree.options.leaves.count = 20 + (i % 5) * 5;
+      tree.options.leaves.tint = [0x66aa44, 0xcc6688, 0x88cc66, 0xffaa44][i % 4];
+      tree.options.bark.tint = [0x8b6914, 0x6b4423, 0x556b2f, 0xa0522d][i % 4];
+      tree.options.bark.textured = true;
+      tree.generate();
+      const a = (i / 9) * Math.PI * 2;
+      const r = 4 + (i % 3) * 3;
+      tree.position.set(Math.cos(a) * r, 0, Math.sin(a) * r);
+      tree.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+      group.add(tree);
+      ok++;
+    } catch (e) {
+      console.error(e);
+      err++;
+    }
   }
-  // Center titan fungal
-  addEzTree(0, 0, 'fungal');
-
-  // Library microbes (icomesh)
-  for (let m = 0; m < 14; m++) {
-    addMicrobe(rand(-10, 10), rand(1.5, 6), rand(-10, 10), rand(0.35, 0.9));
-  }
-
   statusEl.textContent =
-    `Libraries live · ${biota.children.length} root objects · ${(performance.now() - t0).toFixed(0)}ms · ` +
-    `ez-tree bark/leaf textures + icomesh geodesic cores`;
+    `ez-tree trees: ${ok} ok, ${err} err · ${(performance.now() - t0).toFixed(0)}ms\n` +
+    `Engine: Three.js + @dgreenheck/ez-tree@1.1.0`;
 }
 
 build();
-
-let autoOrbit = false;
 document.getElementById('regen').onclick = build;
-document.getElementById('orbit').onclick = () => { autoOrbit = !autoOrbit; };
-
 addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight);
 });
-
-const clock = new THREE.Clock();
-function frame() {
-  requestAnimationFrame(frame);
-  const t = clock.getElapsedTime();
-  if (autoOrbit) controls.azimuthAngle += 0.003;
-  // gentle microbe drift
-  biota.children.forEach((c, i) => {
-    if (c.isMesh && c.geometry) {
-      c.rotation.y += 0.002;
-      c.position.y += Math.sin(t + i) * 0.002;
-    }
-  });
-  // ez-tree wind if available
-  biota.children.forEach((c) => {
-    if (c.update) c.update(t);
-  });
+(function loop() {
+  requestAnimationFrame(loop);
+  const t = performance.now() * 0.001;
+  group.children.forEach((c) => { if (c.update) c.update(t); });
   controls.update();
   renderer.render(scene, camera);
-}
-frame();
+})();
 </script>
 </body>
 </html>
