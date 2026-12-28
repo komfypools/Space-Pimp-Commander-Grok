@@ -1,0 +1,309 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"/>
+<title>SPC — Poly + Voxel bench</title>
+<style>
+html,body{margin:0;height:100%;background:#0b0e12;overflow:hidden;font-family:system-ui,sans-serif}
+#v{width:100%;height:100%;display:block;touch-action:none}
+#hud{position:fixed;left:12px;top:12px;z-index:5;max-width:min(420px,calc(100vw - 24px));background:rgba(10,14,20,.9);color:#e8f0ff;border:1px solid rgba(120,160,220,.35);border-radius:10px;padding:10px 12px;font-size:13px;line-height:1.35;backdrop-filter:blur(10px)}
+#hud.collapsed #body{display:none}
+.tag{font-size:11px;color:#8ab4ff;text-transform:uppercase;letter-spacing:.04em}
+button{background:rgba(50,90,160,.55);border:1px solid rgba(120,160,255,.4);color:#eef;border-radius:6px;padding:6px 10px;cursor:pointer;font-size:12px;margin:2px}
+#t{float:right;width:28px;height:28px;padding:0}
+#status{color:#a8c8ff;margin:6px 0;white-space:pre-line}
+.hint{color:#8090a8;font-size:12px}
+code{font-size:11px;color:#b8d0ff}
+</style>
+</head>
+<body>
+<div id="hud">
+  <button type="button" id="t">−</button>
+  <div class="tag">SPC / GROK · poly + voxel</div>
+  <div id="body">
+    <h1 style="margin:6px 0;font-size:16px">Poly mesh + voxel greedy</h1>
+    <p><b>Engine:</b> Babylon.js (WebGL/WebGPU if available)</p>
+    <p><b>Poly:</b> high-subdiv organic meshes (icosphere/lattice) + PBR</p>
+    <p><b>Voxel:</b> chunked volume + <b>greedy meshing</b> (0fps / mikolalysenko-style)</p>
+    <p id="status">Init…</p>
+    <div>
+      <button type="button" id="dig">Dig crater</button>
+      <button type="button" id="rebuild">Rebuild voxels</button>
+      <button type="button" id="orbit">Auto-orbit</button>
+    </div>
+    <p class="hint">Drag orbit · this is the poly/vox benchmark path</p>
+  </div>
+</div>
+<canvas id="v"></canvas>
+<script src="https://cdn.babylonjs.com/babylon.js"></script>
+<script>
+(function () {
+  var canvas = document.getElementById('v');
+  var statusEl = document.getElementById('status');
+  var hud = document.getElementById('hud');
+  document.getElementById('t').onclick = function () { hud.classList.toggle('collapsed'); };
+
+  var engine = new BABYLON.Engine(canvas, true, { adaptToDeviceRatio: true });
+  var scene = new BABYLON.Scene(engine);
+  scene.clearColor = new BABYLON.Color4(0.05, 0.07, 0.1, 1);
+
+  var cam = new BABYLON.ArcRotateCamera('c', -0.9, 1.05, 38, new BABYLON.Vector3(0, 6, 0), scene);
+  cam.attachControl(canvas, true);
+  cam.lowerRadiusLimit = 12;
+  cam.upperRadiusLimit = 80;
+  cam.wheelPrecision = 20;
+
+  var hemi = new BABYLON.HemisphericLight('h', new BABYLON.Vector3(0.2, 1, 0.3), scene);
+  hemi.intensity = 0.45;
+  var sun = new BABYLON.DirectionalLight('s', new BABYLON.Vector3(-0.4, -1, -0.3), scene);
+  sun.position = new BABYLON.Vector3(20, 30, 10);
+  sun.intensity = 1.1;
+
+  try {
+    var glow = new BABYLON.GlowLayer('g', scene, { blurKernelSize: 32 });
+    glow.intensity = 0.35;
+  } catch (e) {}
+
+  // ——— POLY side (high detail organics) ———
+  var polyRoot = new BABYLON.TransformNode('poly', scene);
+  polyRoot.position.x = -14;
+
+  function pbr(name, col, emit) {
+    var m = new BABYLON.PBRMaterial(name, scene);
+    m.albedoColor = col;
+    m.metallic = 0.08;
+    m.roughness = 0.32;
+    m.emissiveColor = emit || BABYLON.Color3.Black();
+    return m;
+  }
+
+  // Titan poly radiolaria-ish: subdiv 5 ico + tubes along edges is heavy; use dense sphere + noise
+  var hero = BABYLON.MeshBuilder.CreateIcoSphere('hero', { radius: 4.2, subdivisions: 5 }, scene);
+  var hpos = hero.getVerticesData(BABYLON.VertexBuffer.PositionKind);
+  for (var i = 0; i < hpos.length; i += 3) {
+    var x = hpos[i], y = hpos[i + 1], z = hpos[i + 2];
+    var n = 1 + 0.15 * Math.sin(x * 3.1) * Math.cos(y * 2.7) * Math.sin(z * 2.9);
+    hpos[i] *= n; hpos[i + 1] *= n; hpos[i + 2] *= n;
+  }
+  hero.updateVerticesData(BABYLON.VertexBuffer.PositionKind, hpos);
+  hero.createNormals(true);
+  hero.material = pbr('heroMat', new BABYLON.Color3(0.85, 0.35, 0.55), new BABYLON.Color3(0.15, 0.02, 0.06));
+  try {
+    hero.material.subSurface.isTranslucencyEnabled = true;
+    hero.material.subSurface.translucencyIntensity = 0.6;
+  } catch (e) {}
+  hero.parent = polyRoot;
+  hero.position.y = 5;
+
+  // Spines
+  for (var s = 0; s < 36; s++) {
+    var th = Math.acos(2 * Math.random() - 1);
+    var ph = Math.random() * Math.PI * 2;
+    var dir = new BABYLON.Vector3(Math.sin(th) * Math.cos(ph), Math.cos(th), Math.sin(th) * Math.sin(ph));
+    var spike = BABYLON.MeshBuilder.CreateCylinder('sp' + s, {
+      height: 1.6 + Math.random(), diameterTop: 0.04, diameterBottom: 0.18, tessellation: 6
+    }, scene);
+    spike.position = dir.scale(4.5);
+    var up = BABYLON.Vector3.Up();
+    var axis = BABYLON.Vector3.Cross(up, dir);
+    if (axis.length() > 1e-4) {
+      axis.normalize();
+      var ang = Math.acos(Math.max(-1, Math.min(1, BABYLON.Vector3.Dot(up, dir))));
+      spike.rotate(axis, ang);
+    }
+    spike.material = pbr('sk' + s, new BABYLON.Color3(1, 0.5, 0.7), new BABYLON.Color3(0.2, 0.05, 0.08));
+    spike.parent = hero;
+  }
+
+  // Secondary poly blobs
+  for (var b = 0; b < 5; b++) {
+    var blob = BABYLON.MeshBuilder.CreateIcoSphere('b' + b, { radius: 1.2 + Math.random(), subdivisions: 3 }, scene);
+    blob.position.set((Math.random() - 0.5) * 8, 1 + Math.random() * 3, (Math.random() - 0.5) * 8);
+    blob.material = pbr('bm' + b, new BABYLON.Color3(0.3 + Math.random() * 0.5, 0.6, 0.4), new BABYLON.Color3(0.02, 0.08, 0.04));
+    blob.parent = polyRoot;
+  }
+
+  // ——— VOXEL side ———
+  var SIZE = 48;
+  var voxels = new Uint8Array(SIZE * SIZE * SIZE);
+  function idx(x, y, z) { return x + SIZE * (y + SIZE * z); }
+  function inb(x, y, z) { return x >= 0 && y >= 0 && z >= 0 && x < SIZE && y < SIZE && z < SIZE; }
+
+  function generateVoxels() {
+    for (var z = 0; z < SIZE; z++) {
+      for (var x = 0; x < SIZE; x++) {
+        var nx = x / SIZE, nz = z / SIZE;
+        var h = 8 + Math.floor(6 * Math.sin(nx * 8) * Math.cos(nz * 7) + 3 * Math.sin(nx * 15 + nz * 11));
+        for (var y = 0; y < SIZE; y++) {
+          var solid = y < h ? 1 : 0;
+          // fungal towers
+          var dx = x - 24, dz = z - 24;
+          var r = Math.sqrt(dx * dx + dz * dz);
+          if (r < 4 && y < 18) solid = 2;
+          if (r < 6 && y > 16 && y < 22 && r > 2) solid = 3;
+          // microbe clusters
+          if (y > h && y < h + 3) {
+            var c = Math.sin(x * 0.8) * Math.cos(z * 0.7) * Math.sin(y * 1.1);
+            if (c > 0.85) solid = 4;
+          }
+          voxels[idx(x, y, z)] = solid;
+        }
+      }
+    }
+  }
+
+  // Greedy meshing (classic 0fps algorithm, axis-sweep)
+  var voxelMesh = null;
+  var palette = [
+    null,
+    new BABYLON.Color3(0.25, 0.32, 0.2),
+    new BABYLON.Color3(0.55, 0.28, 0.4),
+    new BABYLON.Color3(0.9, 0.4, 0.55),
+    new BABYLON.Color3(0.35, 0.75, 0.55)
+  ];
+
+  function greedyMesh() {
+    var positions = [], indices = [], colors = [], normals = [];
+    function addQuad(v0, v1, v2, v3, n, col) {
+      var base = positions.length / 3;
+      function push(v) { positions.push(v.x, v.y, v.z); normals.push(n.x, n.y, n.z); colors.push(col.r, col.g, col.b, 1); }
+      push(v0); push(v1); push(v2); push(v3);
+      indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+    }
+
+    var dims = [SIZE, SIZE, SIZE];
+    // For each axis
+    for (var d = 0; d < 3; d++) {
+      var u = (d + 1) % 3, v = (d + 2) % 3;
+      var x = [0, 0, 0], q = [0, 0, 0];
+      q[d] = 1;
+      var mask = new Int32Array(dims[u] * dims[v]);
+      for (x[d] = -1; x[d] < dims[d];) {
+        var n = 0;
+        for (x[v] = 0; x[v] < dims[v]; x[v]++) {
+          for (x[u] = 0; x[u] < dims[u]; x[u]++) {
+            var a = inb(x[0], x[1], x[2]) ? voxels[idx(x[0], x[1], x[2])] : 0;
+            var b = inb(x[0] + q[0], x[1] + q[1], x[2] + q[2]) ? voxels[idx(x[0] + q[0], x[1] + q[1], x[2] + q[2])] : 0;
+            mask[n++] = a !== b ? (a ? a : -b) : 0;
+          }
+        }
+        x[d]++;
+        n = 0;
+        for (var j = 0; j < dims[v]; j++) {
+          for (var i = 0; i < dims[u];) {
+            var c = mask[n];
+            if (c) {
+              var w = 1;
+              while (i + w < dims[u] && mask[n + w] === c) w++;
+              var h = 1, done = false;
+              while (j + h < dims[v] && !done) {
+                for (var k = 0; k < w; k++) {
+                  if (mask[n + k + h * dims[u]] !== c) { done = true; break; }
+                }
+                if (!done) h++;
+              }
+              x[u] = i; x[v] = j;
+              var du = [0, 0, 0], dv = [0, 0, 0];
+              du[u] = w; dv[v] = h;
+              var solid = Math.abs(c);
+              var col = palette[solid] || new BABYLON.Color3(1, 1, 1);
+              var flip = c > 0;
+              var p0 = new BABYLON.Vector3(x[0], x[1], x[2]);
+              var p1 = new BABYLON.Vector3(x[0] + du[0], x[1] + du[1], x[2] + du[2]);
+              var p2 = new BABYLON.Vector3(x[0] + du[0] + dv[0], x[1] + du[1] + dv[1], x[2] + du[2] + dv[2]);
+              var p3 = new BABYLON.Vector3(x[0] + dv[0], x[1] + dv[1], x[2] + dv[2]);
+              var nn = new BABYLON.Vector3(q[0], q[1], q[2]);
+              if (!flip) {
+                nn.scaleInPlace(-1);
+                addQuad(p0, p3, p2, p1, nn, col);
+              } else {
+                addQuad(p0, p1, p2, p3, nn, col);
+              }
+              for (var bj = 0; bj < h; bj++)
+                for (var bi = 0; bi < w; bi++)
+                  mask[n + bi + bj * dims[u]] = 0;
+              i += w; n += w;
+            } else { i++; n++; }
+          }
+        }
+      }
+    }
+
+    if (voxelMesh) voxelMesh.dispose();
+    var vd = new BABYLON.VertexData();
+    vd.positions = positions;
+    vd.indices = indices;
+    vd.normals = normals;
+    vd.colors = colors;
+    voxelMesh = new BABYLON.Mesh('voxels', scene);
+    vd.applyToMesh(voxelMesh, true);
+    var mat = new BABYLON.StandardMaterial('vm', scene);
+    mat.vertexColor = true;
+    mat.specularColor = BABYLON.Color3.Black();
+    voxelMesh.material = mat;
+    voxelMesh.position.set(6, 0, -SIZE / 2);
+    voxelMesh.scaling.set(0.45, 0.45, 0.45);
+    return indices.length / 3;
+  }
+
+  generateVoxels();
+  var vTris = greedyMesh();
+
+  function countPolyTris() {
+    var n = 0;
+    polyRoot.getChildMeshes(true).forEach(function (m) {
+      var ind = m.getIndices();
+      if (ind) n += ind.length / 3;
+    });
+    return n;
+  }
+
+  var autoOrbit = false;
+  var frames = 0, lastT = performance.now(), fps = 0;
+  function report() {
+    statusEl.textContent =
+      'Backend: Babylon.js · FPS ~' + fps.toFixed(0) + '\n' +
+      'Poly tris: ~' + Math.round(countPolyTris()).toLocaleString() + '\n' +
+      'Voxel tris (greedy): ' + Math.round(vTris).toLocaleString() + '\n' +
+      'Voxel grid: ' + SIZE + '³';
+  }
+  report();
+
+  document.getElementById('dig').onclick = function () {
+    var cx = 24 + ((Math.random() * 10) | 0) - 5;
+    var cz = 24 + ((Math.random() * 10) | 0) - 5;
+    for (var z = cz - 4; z <= cz + 4; z++)
+      for (var x = cx - 4; x <= cx + 4; x++)
+        for (var y = 0; y < 20; y++) {
+          if (!inb(x, y, z)) continue;
+          var dx = x - cx, dy = y - 8, dz = z - cz;
+          if (dx * dx + dy * dy * 0.5 + dz * dz < 20) voxels[idx(x, y, z)] = 0;
+        }
+    vTris = greedyMesh();
+    report();
+  };
+  document.getElementById('rebuild').onclick = function () {
+    generateVoxels();
+    vTris = greedyMesh();
+    report();
+  };
+  document.getElementById('orbit').onclick = function () { autoOrbit = !autoOrbit; };
+
+  engine.runRenderLoop(function () {
+    frames++;
+    var now = performance.now();
+    if (now - lastT > 500) {
+      fps = frames * 1000 / (now - lastT);
+      frames = 0; lastT = now;
+      report();
+    }
+    if (autoOrbit) cam.alpha += 0.004;
+    hero.rotation.y += 0.003;
+    scene.render();
+  });
+  window.addEventListener('resize', function () { engine.resize(); });
+})();
+</script>
+</body>
+</html>
