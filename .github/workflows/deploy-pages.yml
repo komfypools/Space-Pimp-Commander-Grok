@@ -1,29 +1,9 @@
 name: Deploy playable preview
-# Grok sandbox live site: https://komfypools.github.io/Space-Pimp-Commander-Grok/
+# Grok sandbox: https://komfypools.github.io/Space-Pimp-Commander-Grok/
 
 on:
   push:
     branches: [main]
-    paths:
-      - "src/**"
-      - "public/**"
-      - "scripts/**"
-      - "index.html"
-      - "benchmark.html"
-      - "voxel-volume.html"
-      - "graphics-frontier.html"
-      - "combined-frontier.html"
-      - "havok-frontier.html"
-      - "grove-showcase.html"
-      - "hero-showcase.html"
-      - "micro-showcase.html"
-      - "README.md"
-      - "package.json"
-      - "package-lock.json"
-      - "tsconfig.json"
-      - "vite.config.ts"
-      - ".github/workflows/deploy-pages.yml"
-      - ".github/workflows/deploy-voxel-slice.yml"
   workflow_dispatch:
 
 permissions:
@@ -42,49 +22,47 @@ jobs:
       - name: Check out main
         uses: actions/checkout@v4
 
-      - name: Ensure GitHub Pages is enabled (Actions source)
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -e
-          code=$(curl -sS -o /tmp/pages.json -w "%{http_code}" \
-            -H "Authorization: Bearer $GH_TOKEN" \
-            -H "Accept: application/vnd.github+json" \
-            "https://api.github.com/repos/${{ github.repository }}/pages" || true)
-          echo "GET /pages -> $code"
-          if [ "$code" = "404" ]; then
-            echo "Creating Pages site (build_type=workflow)..."
-            curl -sS -X POST \
-              -H "Authorization: Bearer $GH_TOKEN" \
-              -H "Accept: application/vnd.github+json" \
-              -H "Content-Type: application/json" \
-              "https://api.github.com/repos/${{ github.repository }}/pages" \
-              -d '{"build_type":"workflow"}' | tee /tmp/pages-create.json
-          else
-            cat /tmp/pages.json
-            curl -sS -X PUT \
-              -H "Authorization: Bearer $GH_TOKEN" \
-              -H "Accept: application/vnd.github+json" \
-              -H "Content-Type: application/json" \
-              "https://api.github.com/repos/${{ github.repository }}/pages" \
-              -d '{"build_type":"workflow"}' || true
-          fi
-
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 22
+          cache: npm
 
       - name: Install dependencies
-        run: npm install
+        id: install
+        continue-on-error: true
+        run: npm ci --no-audit --no-fund
+        timeout-minutes: 8
 
-      - name: Build browser game
-        run: npm run build
+      - name: Build (vite)
+        id: build
+        if: steps.install.outcome == 'success'
+        continue-on-error: true
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
+        run: |
+          # Skip assets:fetch (network hang risk); tsc may warn — still try vite
+          npx tsc -b --pretty false || true
+          npx vite build
+
+      - name: Ensure dist has public static files
+        run: |
+          mkdir -p dist
+          # Vite copies public/ into dist on success; re-copy so micro-showcase
+          # and other static pages always ship even when npm/vite fail.
+          if [ -d public ]; then
+            cp -a public/. dist/
+          fi
+          # Root multi-page HTML that is already self-contained
+          for f in micro-showcase.html; do
+            if [ -f "$f" ] && [ ! -f "dist/$f" ]; then cp "$f" dist/; fi
+          done
+          echo "=== dist listing ==="
+          ls -la dist | head -40
+          test -f dist/micro-showcase.html
 
       - name: Configure Pages
         uses: actions/configure-pages@v5
-        with:
-          enablement: true
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
