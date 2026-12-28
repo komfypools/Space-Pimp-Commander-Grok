@@ -13,6 +13,10 @@ on:
       - "voxel-volume.html"
       - "graphics-frontier.html"
       - "combined-frontier.html"
+      - "havok-frontier.html"
+      - "grove-showcase.html"
+      - "hero-showcase.html"
+      - "micro-showcase.html"
       - "README.md"
       - "package.json"
       - "package-lock.json"
@@ -43,7 +47,6 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -e
-          # Create Pages site with Actions as build type if missing.
           code=$(curl -sS -o /tmp/pages.json -w "%{http_code}" \
             -H "Authorization: Bearer $GH_TOKEN" \
             -H "Accept: application/vnd.github+json" \
@@ -59,7 +62,6 @@ jobs:
               -d '{"build_type":"workflow"}' | tee /tmp/pages-create.json
           else
             cat /tmp/pages.json
-            # Prefer Actions as source if currently branch-based
             curl -sS -X PUT \
               -H "Authorization: Bearer $GH_TOKEN" \
               -H "Accept: application/vnd.github+json" \
