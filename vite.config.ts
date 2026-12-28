@@ -2,6 +2,10 @@ import { defineConfig } from "vite";
 import { resolve } from "node:path";
 
 export default defineConfig({
+  optimizeDeps: {
+    include: ["three", "@dgreenheck/ez-tree"],
+  },
+
   base: "/Space-Pimp-Commander-Grok/",
   build: {
     target: "es2022",

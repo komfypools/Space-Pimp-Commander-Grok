@@ -12,11 +12,10 @@ import {
   Vector3,
   WebGPUEngine,
 } from "@babylonjs/core";
-import { createHeroTree, createGroveTree } from "./procedural-tree";
-import { createFungiCluster } from "./procedural-fungi";
+import { createEzTree, listEzPresets } from "./ezTreeToBabylon";
+import { createGiantFungus } from "./procedural-giant-fungus";
 import { createCrystalCluster } from "./procedural-crystals";
-import { createFungalForest } from "./procedural-giant-fungus";
-import { createGroveTerrain, scatterGroundCover } from "./terrain";
+import { createGroveTerrain } from "./terrain";
 import { installGroveInteraction } from "./interaction";
 
 const canvas = document.querySelector<HTMLCanvasElement>("#grove")!;
@@ -26,6 +25,11 @@ const backendEl = document.querySelector<HTMLElement>("#backend")!;
 const hud = document.querySelector<HTMLElement>("#hud")!;
 const hudToggle = document.querySelector<HTMLButtonElement>("#hudToggle")!;
 const hudShow = document.querySelector<HTMLButtonElement>("#hudShow")!;
+
+function setStatus(msg: string) {
+  statusEl.textContent = msg;
+}
+
 function setHudCollapsed(collapsed: boolean) {
   hud.classList.toggle("collapsed", collapsed);
   hud.hidden = collapsed;
@@ -46,11 +50,6 @@ try {
   if (localStorage.getItem("spc-grove-hud") === "0") setHudCollapsed(true);
 } catch (_) {}
 
-
-function setStatus(msg: string) {
-  statusEl.textContent = msg;
-}
-
 async function createEngine() {
   if (navigator.gpu) {
     try {
@@ -67,112 +66,97 @@ async function createEngine() {
 }
 
 async function main() {
-  setStatus("Starting high-detail engine…");
+  setStatus("Engine…");
   const engine = await createEngine();
   const mobile = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
-  // Prefer sharpness over potato scaling on S23-class devices
   engine.setHardwareScalingLevel(mobile ? 1.05 : 1.0);
 
   const scene = new Scene(engine);
-  scene.clearColor = new Color4(0.62, 0.55, 0.62, 1);
-  scene.ambientColor = new Color3(0.25, 0.28, 0.3);
+  scene.clearColor = new Color4(0.45, 0.58, 0.65, 1);
+  scene.ambientColor = new Color3(0.28, 0.3, 0.32);
   scene.fogMode = Scene.FOGMODE_EXP2;
-  scene.fogDensity = 0.0065;
-  scene.fogColor = new Color3(0.5, 0.58, 0.62);
+  scene.fogDensity = 0.0055;
+  scene.fogColor = new Color3(0.52, 0.6, 0.64);
   scene.imageProcessingConfiguration.toneMappingEnabled = true;
-  scene.imageProcessingConfiguration.toneMappingType = 1; // ACES
-  scene.imageProcessingConfiguration.exposure = 1.05;
-  scene.imageProcessingConfiguration.contrast = 1.12;
+  scene.imageProcessingConfiguration.toneMappingType = 1;
+  scene.imageProcessingConfiguration.exposure = 1.08;
+  scene.imageProcessingConfiguration.contrast = 1.1;
 
-  // Orbit camera — works on touch (drag to rotate, pinch/wheel zoom)
-  const camera = new ArcRotateCamera(
-    "orbit",
-    -Math.PI / 2.3,
-    1.15,
-    62,
-    new Vector3(0, 18, 4),
-    scene,
-  );
+  const camera = new ArcRotateCamera("orbit", -Math.PI / 2.4, 1.12, 55, new Vector3(0, 12, 0), scene);
   camera.attachControl(canvas, true);
-  camera.lowerRadiusLimit = 8;
-  camera.upperRadiusLimit = 180;
-  camera.lowerBetaLimit = 0.2;
+  camera.lowerRadiusLimit = 10;
+  camera.upperRadiusLimit = 160;
+  camera.lowerBetaLimit = 0.15;
   camera.upperBetaLimit = Math.PI / 2.05;
-  camera.wheelPrecision = 25;
+  camera.wheelPrecision = 30;
   camera.pinchPrecision = 40;
-  camera.panningSensibility = 40;
   camera.minZ = 0.15;
-  camera.fov = 0.85;
 
-  const hemi = new HemisphericLight("hemi", new Vector3(0.15, 1, 0.25), scene);
-  hemi.intensity = 0.48;
-  hemi.groundColor = new Color3(0.2, 0.18, 0.12);
-  hemi.specular = new Color3(0.15, 0.15, 0.12);
+  const hemi = new HemisphericLight("hemi", new Vector3(0.2, 1, 0.25), scene);
+  hemi.intensity = 0.5;
+  hemi.groundColor = new Color3(0.18, 0.16, 0.12);
+  const sun = new DirectionalLight("sun", new Vector3(-0.35, -1, 0.28), scene);
+  sun.position = new Vector3(40, 70, -25);
+  sun.intensity = 1.9;
 
-  const sun = new DirectionalLight("sun", new Vector3(-0.4, -1, 0.3), scene);
-  sun.position = new Vector3(50, 80, -30);
-  sun.intensity = 1.85;
-  sun.shadowMinZ = 1;
-  sun.shadowMaxZ = 160;
-
-  const fill = new HemisphericLight("fill", new Vector3(-0.5, 0.3, -0.4), scene);
-  fill.intensity = 0.22;
-
-  setStatus("Sculpting high-res terrain…");
+  setStatus("Terrain…");
   const terrain = createGroveTerrain(scene);
+  // lighter scatter — fewer rocks
   const shadowCasters: Mesh[] = [];
-  scatterGroundCover(scene, shadowCasters);
 
-  setStatus("Raising fungal forest (6 species · titans)…");
-  const forest = createFungalForest(scene, new Vector3(0, 0, 4), { titans: 10, includeCenterpiece: true });
-  shadowCasters.push(...forest.shadowCasters);
+  const presets = listEzPresets();
+  console.info("ez-tree presets", presets);
 
-  setStatus("Growing high-detail hero tree…");
-  const hero = createHeroTree(scene, new Vector3(-32, 0, 28), 1.05);
-  shadowCasters.push(...hero.shadowCasters);
+  setStatus("Generating ez-tree (Oak Large, ultra)…");
+  // FEWER objects, MUCH higher detail per object
+  const oak = createEzTree(scene, new Vector3(0, 0, 0), {
+    preset: (presets.includes("Oak Large") ? "Oak Large" : presets[0]) as any,
+    seed: 334,
+    scale: 1.35,
+    quality: "ultra",
+  });
+  shadowCasters.push(...oak.shadowCasters);
 
-  setStatus("Planting grove…");
-  const ring = [
-    { x: -20, z: 4, s: 0.75 },
-    { x: 18, z: 10, s: 0.9 },
-    { x: -14, z: 24, s: 0.65 },
-    { x: 16, z: -10, s: 0.8 },
-    { x: -24, z: -12, s: 0.6 },
-    { x: 10, z: 30, s: 0.7 },
-    { x: 26, z: 18, s: 0.55 },
-    { x: -28, z: 16, s: 0.7 },
-    { x: 22, z: -16, s: 0.65 },
-    { x: -6, z: 32, s: 0.85 },
-    { x: 30, z: 6, s: 0.5 },
-    { x: -18, z: -22, s: 0.72 },
-  ];
-  for (const t of ring) {
-    const gt = createGroveTree(scene, new Vector3(t.x, 0, t.z), t.s);
-    shadowCasters.push(...gt.shadowCasters);
-  }
+  setStatus("Generating ez-tree (Ash / Pine)…");
+  const ashName = presets.find((p) => /ash/i.test(p)) ?? presets[Math.min(1, presets.length - 1)];
+  const ash = createEzTree(scene, new Vector3(-22, 0, 14), {
+    preset: ashName as any,
+    seed: 90210,
+    scale: 1.15,
+    quality: "high",
+  });
+  shadowCasters.push(...ash.shadowCasters);
 
-  setStatus("Sprouting fungi…");
-  createFungiCluster(scene, new Vector3(-7, 0, -3), 1);
-  createFungiCluster(scene, new Vector3(8, 0, 4), 2);
-  createFungiCluster(scene, new Vector3(-4, 0, 16), 3);
-  createFungiCluster(scene, new Vector3(14, 0, 12), 4);
+  const pineName = presets.find((p) => /pine/i.test(p)) ?? presets[Math.min(2, presets.length - 1)];
+  const pine = createEzTree(scene, new Vector3(20, 0, 12), {
+    preset: pineName as any,
+    seed: 42,
+    scale: 1.05,
+    quality: "high",
+  });
+  shadowCasters.push(...pine.shadowCasters);
 
-  setStatus("Growing crystal formations…");
-  createCrystalCluster(scene, new Vector3(6, 0, -8), 1);
-  createCrystalCluster(scene, new Vector3(-16, 0, 12), 2);
-  createCrystalCluster(scene, new Vector3(14, 0, 18), 3);
-  createCrystalCluster(scene, new Vector3(-8, 0, -14), 4);
+  setStatus("Giant violet titan fungus (1 only, max detail)…");
+  // One titan fungus — not a forest of primitives
+  const titan = createGiantFungus(scene, new Vector3(8, 0, -16), 1.9, "violet-titan", {
+    detail: "full",
+    satellites: true,
+    midSize: true,
+  });
+  shadowCasters.push(...titan.shadowCasters);
 
-  // Shadows (selective — hero + some trunks)
+  setStatus("Crystal cluster…");
+  createCrystalCluster(scene, new Vector3(-10, 0, -8), 7);
+
   try {
     const sg = new ShadowGenerator(mobile ? 2048 : 4096, sun);
     sg.useBlurExponentialShadowMap = true;
-    sg.blurKernel = 16;
-    sg.darkness = 0.35;
+    sg.blurKernel = 24;
+    sg.darkness = 0.32;
     let added = 0;
     for (const m of shadowCasters) {
-      if (added > (mobile ? 120 : 220)) break;
-      sg.addShadowCaster(m, false);
+      if (added > 12) break;
+      sg.addShadowCaster(m, true);
       added++;
     }
     terrain.ground.receiveShadows = true;
@@ -189,14 +173,13 @@ async function main() {
     (x, z, r) => terrain.dig(x, z, r),
   );
 
-  // Double-tap / pick still works; drag orbits
+  const triTotal = oak.triangleEstimate + ash.triangleEstimate + pine.triangleEstimate;
   setStatus(
-    `Fungal forest · ${scene.meshes.length} meshes · ${forest.count} giants · 6 species · orbit/zoom · tap to break`,
+    `Library grove · ez-tree (${oak.preset}, ${ash.preset}, ${pine.preset}) · ~${triTotal} tree tris · 1 titan fungus · drag orbit · − hides HUD`,
   );
 
   engine.runRenderLoop(() => scene.render());
   window.addEventListener("resize", () => engine.resize());
-  console.info("SPC HD Grove", { meshes: scene.meshes.length, backend: backendEl.textContent });
 }
 
 main().catch((e) => {
