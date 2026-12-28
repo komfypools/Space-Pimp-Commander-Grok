@@ -1,0 +1,523 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"/>
+<meta name="theme-color" content="#0a1210"/>
+<title>SPC — Procedural Microbes &amp; Fungi</title>
+<style>
+html,body{margin:0;height:100%;background:#050a08;overflow:hidden;font-family:system-ui,sans-serif}
+#view{width:100%;height:100%;display:block;touch-action:none;outline:none}
+#hud{position:fixed;left:12px;top:12px;z-index:10;max-width:min(380px,calc(100vw - 24px));background:rgba(6,16,14,.88);color:#d8ffe8;border:1px solid rgba(80,220,160,.28);border-radius:10px;padding:10px 12px;backdrop-filter:blur(10px);font-size:13px;line-height:1.35}
+#hud.collapsed #hudBody{display:none}
+.hud-top{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.tag{font-size:11px;letter-spacing:.04em;color:#6dffb0;text-transform:uppercase}
+#hudToggle,.hud-fab{background:rgba(30,90,70,.5);border:1px solid rgba(100,220,160,.4);color:#e8fff4;border-radius:6px;width:28px;height:28px;cursor:pointer}
+.hud-fab{position:fixed;left:12px;top:12px;z-index:11}
+h1{margin:8px 0 6px;font-size:16px;font-weight:650}
+#status{color:#9effc8;margin:6px 0}
+.hint{color:#8ab8a0;font-size:12px;margin:8px 0 0}
+.row{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+button.action{background:rgba(30,120,90,.5);border:1px solid rgba(100,220,160,.4);color:#e8fff4;border-radius:6px;padding:6px 10px;cursor:pointer;font-size:12px}
+button.action.primary{background:rgba(40,180,120,.55)}
+</style>
+</head>
+<body>
+<div id="hud">
+  <div class="hud-top">
+    <div class="tag">SPC / GROK · Procedural biota</div>
+    <button type="button" id="hudToggle" title="Minimize">−</button>
+  </div>
+  <div id="hudBody">
+    <h1>Microbes &amp; fungi</h1>
+    <p>Procedural rods, cocci, spirals, spiked virions + titan caps, gill fungi, coral-like clusters.</p>
+    <p id="status">Loading…</p>
+    <div class="row">
+      <button type="button" class="action primary" id="btnRegen">Regenerate</button>
+      <button type="button" class="action" id="btnDense">More density</button>
+      <button type="button" class="action" id="btnOrbit">Auto-orbit</button>
+    </div>
+    <p class="hint">Drag orbit · pinch zoom · − hides HUD</p>
+  </div>
+</div>
+<button type="button" id="hudShow" class="hud-fab" hidden>ℹ</button>
+<canvas id="view"></canvas>
+<script src="https://cdn.babylonjs.com/babylon.js"></script>
+<script>
+(function () {
+  var canvas = document.getElementById("view");
+  var statusEl = document.getElementById("status");
+  var hud = document.getElementById("hud");
+  var hudToggle = document.getElementById("hudToggle");
+  var hudShow = document.getElementById("hudShow");
+  var autoOrbit = false;
+  var density = 1;
+  var biotaRoot = null;
+  var scene, engine, camera;
+  var triCount = 0;
+
+  function setHudCollapsed(c) {
+    hud.classList.toggle("collapsed", c);
+    hudShow.hidden = !c;
+    try { localStorage.setItem("spc-biota-hud", c ? "1" : "0"); } catch (e) {}
+  }
+  hudToggle.onclick = function () { setHudCollapsed(true); };
+  hudShow.onclick = function () { setHudCollapsed(false); };
+  try { if (localStorage.getItem("spc-biota-hud") === "1") setHudCollapsed(true); } catch (e) {}
+
+  function rand(a, b) { return a + Math.random() * (b - a); }
+  function pick(arr) { return arr[(Math.random() * arr.length) | 0]; }
+
+  function pbr(scene, name, albedo, opts) {
+    opts = opts || {};
+    var m = new BABYLON.PBRMaterial(name, scene);
+    m.albedoColor = albedo;
+    m.metallic = opts.metallic != null ? opts.metallic : 0.08;
+    m.roughness = opts.roughness != null ? opts.roughness : 0.35;
+    m.emissiveColor = opts.emissive || new BABYLON.Color3(0, 0, 0);
+    if (opts.alpha != null && opts.alpha < 1) {
+      m.alpha = opts.alpha;
+      m.transparencyMode = BABYLON.PBRMaterial.PBRMATERIAL_ALPHABLEND;
+    }
+    try {
+      if (opts.sss) {
+        m.subSurface.isTranslucencyEnabled = true;
+        m.subSurface.translucencyIntensity = 0.7;
+        m.subSurface.tintColor = opts.sssTint || albedo;
+      }
+    } catch (e) {}
+    return m;
+  }
+
+  function countTris(mesh) {
+    var n = 0;
+    var list = mesh.getChildMeshes ? mesh.getChildMeshes(true) : [];
+    list.push(mesh);
+    for (var i = 0; i < list.length; i++) {
+      var idx = list[i].getIndices && list[i].getIndices();
+      if (idx) n += idx.length / 3;
+    }
+    return n;
+  }
+
+  // ——— MICROBES ———
+  function makeRodBacterium(scene, parent, pos, scale) {
+    var root = new BABYLON.TransformNode("rod", scene);
+    root.parent = parent;
+    root.position.copyFrom(pos);
+    root.rotation.y = rand(0, Math.PI * 2);
+    root.rotation.z = rand(-0.4, 0.4);
+    var mat = pbr(scene, "rodMat", new BABYLON.Color3(rand(0.2, 0.45), rand(0.55, 0.9), rand(0.3, 0.55)), {
+      roughness: 0.4, emissive: new BABYLON.Color3(0.02, 0.08, 0.04), sss: true
+    });
+    var body = BABYLON.MeshBuilder.CreateCapsule("rodBody", {
+      radius: 0.12 * scale, height: 0.7 * scale, tessellation: 16, subdivisions: 4
+    }, scene);
+    body.material = mat;
+    body.parent = root;
+    // flagella
+    var nFlag = 2 + (Math.random() * 3) | 0;
+    for (var f = 0; f < nFlag; f++) {
+      var path = [];
+      var base = new BABYLON.Vector3(0, -0.35 * scale, 0);
+      for (var k = 0; k < 12; k++) {
+        var t = k / 11;
+        path.push(new BABYLON.Vector3(
+          Math.sin(t * Math.PI * 3 + f) * 0.12 * scale * (0.5 + t),
+          base.y - t * 0.55 * scale,
+          Math.cos(t * Math.PI * 2.5 + f * 1.3) * 0.1 * scale * (0.5 + t)
+        ));
+      }
+      var flag = BABYLON.MeshBuilder.CreateTube("flag" + f, {
+        path: path, radius: 0.012 * scale, tessellation: 6, updatable: false
+      }, scene);
+      flag.material = mat;
+      flag.parent = root;
+    }
+    // pili bumps
+    for (var p = 0; p < 8; p++) {
+      var pil = BABYLON.MeshBuilder.CreateCylinder("pil" + p, {
+        height: 0.08 * scale, diameterTop: 0.008 * scale, diameterBottom: 0.02 * scale, tessellation: 5
+      }, scene);
+      var a = rand(0, Math.PI * 2);
+      pil.position.set(Math.cos(a) * 0.12 * scale, rand(-0.25, 0.25) * scale, Math.sin(a) * 0.12 * scale);
+      pil.lookAt(root.position.add(pil.position.scale(2)));
+      pil.material = mat;
+      pil.parent = root;
+    }
+    return root;
+  }
+
+  function makeCoccusCluster(scene, parent, pos, scale) {
+    var root = new BABYLON.TransformNode("coccus", scene);
+    root.parent = parent;
+    root.position.copyFrom(pos);
+    var mat = pbr(scene, "cocMat", new BABYLON.Color3(rand(0.7, 1), rand(0.25, 0.5), rand(0.35, 0.6)), {
+      roughness: 0.28, emissive: new BABYLON.Color3(0.12, 0.02, 0.04), sss: true,
+      sssTint: new BABYLON.Color3(1, 0.4, 0.5)
+    });
+    var n = 4 + (Math.random() * 6) | 0;
+    for (var i = 0; i < n; i++) {
+      var s = BABYLON.MeshBuilder.CreateIcoSphere("c" + i, {
+        radius: rand(0.1, 0.18) * scale, subdivisions: 3
+      }, scene);
+      s.position.set(rand(-0.2, 0.2) * scale, rand(-0.15, 0.15) * scale, rand(-0.2, 0.2) * scale);
+      // organic noise
+      var posAttr = s.getVerticesData(BABYLON.VertexBuffer.PositionKind);
+      if (posAttr) {
+        for (var v = 0; v < posAttr.length; v += 3) {
+          var noise = 1 + Math.sin(posAttr[v] * 20 + i) * 0.06;
+          posAttr[v] *= noise; posAttr[v + 1] *= noise; posAttr[v + 2] *= noise;
+        }
+        s.updateVerticesData(BABYLON.VertexBuffer.PositionKind, posAttr);
+        s.createNormals(true);
+      }
+      s.material = mat;
+      s.parent = root;
+    }
+    return root;
+  }
+
+  function makeSpiral(scene, parent, pos, scale) {
+    var root = new BABYLON.TransformNode("spiral", scene);
+    root.parent = parent;
+    root.position.copyFrom(pos);
+    root.rotation.x = rand(-0.5, 0.5);
+    var mat = pbr(scene, "spiMat", new BABYLON.Color3(rand(0.3, 0.6), rand(0.4, 0.8), rand(0.7, 1)), {
+      roughness: 0.32, emissive: new BABYLON.Color3(0.03, 0.05, 0.12)
+    });
+    var path = [];
+    var turns = 3 + Math.random() * 2;
+    for (var i = 0; i < 40; i++) {
+      var t = i / 39;
+      var ang = t * Math.PI * 2 * turns;
+      path.push(new BABYLON.Vector3(
+        Math.cos(ang) * 0.18 * scale,
+        (t - 0.5) * 0.9 * scale,
+        Math.sin(ang) * 0.18 * scale
+      ));
+    }
+    var tube = BABYLON.MeshBuilder.CreateTube("spi", {
+      path: path, radius: 0.06 * scale, tessellation: 10, updatable: false
+    }, scene);
+    tube.material = mat;
+    tube.parent = root;
+    return root;
+  }
+
+  function makeVirion(scene, parent, pos, scale) {
+    var root = new BABYLON.TransformNode("virion", scene);
+    root.parent = parent;
+    root.position.copyFrom(pos);
+    var coreCol = new BABYLON.Color3(rand(0.5, 0.9), rand(0.15, 0.4), rand(0.6, 1));
+    var mat = pbr(scene, "virMat", coreCol, {
+      roughness: 0.25, metallic: 0.15,
+      emissive: coreCol.scale(0.25)
+    });
+    var core = BABYLON.MeshBuilder.CreateIcoSphere("vcore", {
+      radius: 0.28 * scale, subdivisions: 3
+    }, scene);
+    core.material = mat;
+    core.parent = root;
+    var spikes = 18 + (Math.random() * 20) | 0;
+    var spikeMat = pbr(scene, "spikeMat", new BABYLON.Color3(1, rand(0.3, 0.6), rand(0.2, 0.5)), {
+      roughness: 0.3, emissive: new BABYLON.Color3(0.2, 0.05, 0.05)
+    });
+    for (var i = 0; i < spikes; i++) {
+      var theta = Math.acos(2 * Math.random() - 1);
+      var phi = Math.random() * Math.PI * 2;
+      var dir = new BABYLON.Vector3(
+        Math.sin(theta) * Math.cos(phi),
+        Math.cos(theta),
+        Math.sin(theta) * Math.sin(phi)
+      );
+      var spike = BABYLON.MeshBuilder.CreateCylinder("sp" + i, {
+        height: 0.22 * scale,
+        diameterTop: 0.01 * scale,
+        diameterBottom: 0.05 * scale,
+        tessellation: 6
+      }, scene);
+      spike.position.copyFrom(dir.scale(0.28 * scale + 0.11 * scale));
+      var up = BABYLON.Vector3.Up();
+      if (Math.abs(BABYLON.Vector3.Dot(up, dir)) < 0.999) {
+        var axis = BABYLON.Vector3.Cross(up, dir).normalize();
+        var angle = Math.acos(Math.max(-1, Math.min(1, BABYLON.Vector3.Dot(up, dir))));
+        spike.rotate(axis, angle);
+      }
+      spike.material = spikeMat;
+      spike.parent = root;
+    }
+    return root;
+  }
+
+  // ——— FUNGI ———
+  function makeMushroom(scene, parent, pos, scale, species) {
+    var root = new BABYLON.TransformNode("fungus", scene);
+    root.parent = parent;
+    root.position.copyFrom(pos);
+    root.rotation.y = rand(0, Math.PI * 2);
+
+    var palettes = [
+      { cap: new BABYLON.Color3(0.85, 0.25, 0.35), stem: new BABYLON.Color3(0.9, 0.85, 0.7), gill: new BABYLON.Color3(0.95, 0.8, 0.7) },
+      { cap: new BABYLON.Color3(0.35, 0.15, 0.45), stem: new BABYLON.Color3(0.6, 0.5, 0.65), gill: new BABYLON.Color3(0.7, 0.55, 0.8) },
+      { cap: new BABYLON.Color3(0.95, 0.75, 0.2), stem: new BABYLON.Color3(0.85, 0.8, 0.6), gill: new BABYLON.Color3(0.9, 0.85, 0.5) },
+      { cap: new BABYLON.Color3(0.15, 0.55, 0.4), stem: new BABYLON.Color3(0.7, 0.75, 0.65), gill: new BABYLON.Color3(0.5, 0.7, 0.55) },
+      { cap: new BABYLON.Color3(0.95, 0.45, 0.75), stem: new BABYLON.Color3(0.9, 0.75, 0.85), gill: new BABYLON.Color3(1, 0.7, 0.85) }
+    ];
+    var pal = palettes[species % palettes.length];
+
+    var stemH = rand(0.8, 1.8) * scale;
+    var stemR = rand(0.08, 0.16) * scale;
+    var stemMat = pbr(scene, "stemMat", pal.stem, { roughness: 0.55, sss: true, sssTint: pal.stem });
+    var stem = BABYLON.MeshBuilder.CreateCylinder("stem", {
+      height: stemH,
+      diameterTop: stemR * 0.85,
+      diameterBottom: stemR * 1.25,
+      tessellation: 16
+    }, scene);
+    stem.position.y = stemH * 0.5;
+    stem.material = stemMat;
+    stem.parent = root;
+
+    // Cap — flattened sphere with underside
+    var capR = rand(0.45, 0.95) * scale;
+    var capMat = pbr(scene, "capMat", pal.cap, {
+      roughness: 0.3, emissive: pal.cap.scale(0.08), sss: true, sssTint: pal.cap
+    });
+    var cap = BABYLON.MeshBuilder.CreateSphere("cap", {
+      diameterX: capR * 2,
+      diameterY: capR * rand(0.55, 0.9),
+      diameterZ: capR * 2,
+      segments: 24
+    }, scene);
+    cap.position.y = stemH + capR * 0.15;
+    // noise on cap
+    var cpos = cap.getVerticesData(BABYLON.VertexBuffer.PositionKind);
+    if (cpos) {
+      for (var i = 0; i < cpos.length; i += 3) {
+        if (cpos[i + 1] > 0) {
+          var n = 1 + Math.sin(cpos[i] * 8) * Math.cos(cpos[i + 2] * 8) * 0.04;
+          cpos[i] *= n; cpos[i + 2] *= n;
+        }
+      }
+      cap.updateVerticesData(BABYLON.VertexBuffer.PositionKind, cpos);
+      cap.createNormals(true);
+    }
+    cap.material = capMat;
+    cap.parent = root;
+
+    // Gills — radial thin boxes under cap
+    var gillMat = pbr(scene, "gillMat", pal.gill, { roughness: 0.5, alpha: 0.85 });
+    var gillCount = 16 + (Math.random() * 12) | 0;
+    for (var g = 0; g < gillCount; g++) {
+      var ang = (g / gillCount) * Math.PI * 2;
+      var gill = BABYLON.MeshBuilder.CreateBox("gill" + g, {
+        width: 0.012 * scale,
+        height: 0.12 * scale,
+        depth: capR * 0.75
+      }, scene);
+      gill.position.set(
+        Math.cos(ang) * capR * 0.35,
+        stemH - 0.02 * scale,
+        Math.sin(ang) * capR * 0.35
+      );
+      gill.rotation.y = ang;
+      gill.material = gillMat;
+      gill.parent = root;
+    }
+
+    // Spots on some species
+    if (species % 3 === 0) {
+      var spotMat = pbr(scene, "spot", new BABYLON.Color3(0.95, 0.9, 0.85), { roughness: 0.4 });
+      for (var s = 0; s < 6; s++) {
+        var spot = BABYLON.MeshBuilder.CreateSphere("spot" + s, { diameter: rand(0.06, 0.14) * scale, segments: 6 }, scene);
+        var sa = rand(0, Math.PI * 2);
+        var se = rand(0.2, 1.0);
+        spot.position.set(
+          Math.cos(sa) * capR * se * 0.7,
+          stemH + capR * 0.2 + Math.sin(se) * capR * 0.2,
+          Math.sin(sa) * capR * se * 0.7
+        );
+        spot.material = spotMat;
+        spot.parent = root;
+      }
+    }
+    return root;
+  }
+
+  function makeCoralFungus(scene, parent, pos, scale) {
+    var root = new BABYLON.TransformNode("coral", scene);
+    root.parent = parent;
+    root.position.copyFrom(pos);
+    var col = new BABYLON.Color3(rand(0.7, 1), rand(0.3, 0.6), rand(0.5, 0.9));
+    var mat = pbr(scene, "coralMat", col, {
+      roughness: 0.35, emissive: col.scale(0.15), sss: true
+    });
+    function branch(origin, dir, depth, len) {
+      if (depth <= 0 || len < 0.08 * scale) return;
+      var end = origin.add(dir.scale(len));
+      var tube = BABYLON.MeshBuilder.CreateTube("br", {
+        path: [origin, end],
+        radius: 0.04 * scale * (depth / 4),
+        tessellation: 6,
+        updatable: false
+      }, scene);
+      tube.material = mat;
+      tube.parent = root;
+      var tip = BABYLON.MeshBuilder.CreateIcoSphere("tip", { radius: 0.06 * scale * (depth / 3), subdivisions: 1 }, scene);
+      tip.position.copyFrom(end);
+      tip.material = mat;
+      tip.parent = root;
+      var splits = 1 + (Math.random() * 2) | 0;
+      for (var i = 0; i < splits; i++) {
+        var nd = dir.add(new BABYLON.Vector3(rand(-0.6, 0.6), rand(0.2, 0.7), rand(-0.6, 0.6))).normalize();
+        branch(end, nd, depth - 1, len * rand(0.55, 0.8));
+      }
+    }
+    branch(new BABYLON.Vector3(0, 0, 0), new BABYLON.Vector3(0, 1, 0), 4, 0.35 * scale);
+    return root;
+  }
+
+  function makeShelfFungus(scene, parent, pos, scale) {
+    var root = new BABYLON.TransformNode("shelf", scene);
+    root.parent = parent;
+    root.position.copyFrom(pos);
+    root.rotation.y = rand(0, Math.PI * 2);
+    var layers = 3 + (Math.random() * 3) | 0;
+    var col = new BABYLON.Color3(rand(0.6, 0.95), rand(0.35, 0.55), rand(0.2, 0.4));
+    for (var i = 0; i < layers; i++) {
+      var mat = pbr(scene, "shelf" + i, col.scale(0.85 + i * 0.05), {
+        roughness: 0.45, emissive: col.scale(0.05)
+      });
+      var disc = BABYLON.MeshBuilder.CreateCylinder("sh" + i, {
+        height: 0.04 * scale,
+        diameter: (0.5 + i * 0.25) * scale,
+        tessellation: 24
+      }, scene);
+      disc.position.y = i * 0.08 * scale;
+      disc.position.x = i * 0.05 * scale;
+      disc.material = mat;
+      disc.parent = root;
+    }
+    return root;
+  }
+
+  function buildWorld() {
+    if (biotaRoot) {
+      biotaRoot.dispose(false, true);
+      biotaRoot = null;
+    }
+    biotaRoot = new BABYLON.TransformNode("biota", scene);
+    triCount = 0;
+    var t0 = performance.now();
+
+    // Ground
+    var ground = BABYLON.MeshBuilder.CreateGround("ground", { width: 28, height: 28, subdivisions: 40 }, scene);
+    var gpos = ground.getVerticesData(BABYLON.VertexBuffer.PositionKind);
+    for (var i = 0; i < gpos.length; i += 3) {
+      gpos[i + 1] = Math.sin(gpos[i] * 0.4) * Math.cos(gpos[i + 2] * 0.35) * 0.35;
+    }
+    ground.updateVerticesData(BABYLON.VertexBuffer.PositionKind, gpos);
+    ground.createNormals(true);
+    ground.material = pbr(scene, "soil", new BABYLON.Color3(0.12, 0.1, 0.08), { roughness: 0.95 });
+    ground.parent = biotaRoot;
+
+    var microN = Math.round(18 * density);
+    var fungiN = Math.round(14 * density);
+
+    // Microbes — floating layer + surface
+    for (var m = 0; m < microN; m++) {
+      var kind = Math.random();
+      var p = new BABYLON.Vector3(rand(-9, 9), rand(0.3, 4.5), rand(-9, 9));
+      var sc = rand(0.6, 1.4);
+      if (kind < 0.3) makeRodBacterium(scene, biotaRoot, p, sc);
+      else if (kind < 0.55) makeCoccusCluster(scene, biotaRoot, p, sc);
+      else if (kind < 0.75) makeSpiral(scene, biotaRoot, p, sc);
+      else makeVirion(scene, biotaRoot, p, sc * 0.9);
+    }
+
+    // Fungi on ground
+    for (var f = 0; f < fungiN; f++) {
+      var fp = new BABYLON.Vector3(rand(-10, 10), 0, rand(-10, 10));
+      fp.y = Math.sin(fp.x * 0.4) * Math.cos(fp.z * 0.35) * 0.35;
+      var fs = rand(0.7, 1.8);
+      var fk = Math.random();
+      if (fk < 0.55) makeMushroom(scene, biotaRoot, fp, fs, f);
+      else if (fk < 0.8) makeCoralFungus(scene, biotaRoot, fp, fs * 0.9);
+      else makeShelfFungus(scene, biotaRoot, fp, fs);
+    }
+
+    // A few giant hero mushrooms
+    for (var h = 0; h < 3; h++) {
+      var hp = new BABYLON.Vector3(rand(-5, 5), 0, rand(-5, 5));
+      hp.y = Math.sin(hp.x * 0.4) * Math.cos(hp.z * 0.35) * 0.35;
+      makeMushroom(scene, biotaRoot, hp, rand(2.2, 3.5), h + 10);
+    }
+
+    triCount = countTris(biotaRoot);
+    statusEl.textContent =
+      "~" + Math.round(triCount).toLocaleString() + " tris · " +
+      microN + " microbes · " + (fungiN + 3) + " fungi · " +
+      (performance.now() - t0).toFixed(0) + "ms · density " + density.toFixed(1);
+  }
+
+  function main() {
+    engine = new BABYLON.Engine(canvas, true, { preserveDrawingBuffer: true, adaptToDeviceRatio: true });
+    scene = new BABYLON.Scene(engine);
+    scene.clearColor = new BABYLON.Color4(0.03, 0.05, 0.04, 1);
+    scene.fogMode = BABYLON.Scene.FOGMODE_EXP2;
+    scene.fogDensity = 0.018;
+    scene.fogColor = new BABYLON.Color3(0.05, 0.08, 0.06);
+
+    camera = new BABYLON.ArcRotateCamera("cam", -1.1, 1.05, 14, new BABYLON.Vector3(0, 1.2, 0), scene);
+    camera.attachControl(canvas, true);
+    camera.lowerRadiusLimit = 4;
+    camera.upperRadiusLimit = 28;
+    camera.wheelPrecision = 40;
+    camera.minZ = 0.1;
+
+    var hemi = new BABYLON.HemisphericLight("hemi", new BABYLON.Vector3(0.3, 1, 0.2), scene);
+    hemi.intensity = 0.4;
+    hemi.groundColor = new BABYLON.Color3(0.08, 0.12, 0.06);
+
+    var key = new BABYLON.PointLight("key", new BABYLON.Vector3(5, 10, -4), scene);
+    key.intensity = 35;
+    key.diffuse = new BABYLON.Color3(0.85, 1, 0.9);
+
+    var fill = new BABYLON.PointLight("fill", new BABYLON.Vector3(-6, 3, 5), scene);
+    fill.intensity = 22;
+    fill.diffuse = new BABYLON.Color3(0.4, 0.7, 1);
+
+    var biolum = new BABYLON.PointLight("bio", new BABYLON.Vector3(0, 2, 0), scene);
+    biolum.intensity = 18;
+    biolum.diffuse = new BABYLON.Color3(0.3, 1, 0.6);
+
+    try {
+      var glow = new BABYLON.GlowLayer("glow", scene, { blurKernelSize: 48 });
+      glow.intensity = 0.45;
+    } catch (e) {}
+
+    buildWorld();
+
+    document.getElementById("btnRegen").onclick = function () { buildWorld(); };
+    document.getElementById("btnDense").onclick = function () {
+      density = Math.min(2.5, density + 0.35);
+      buildWorld();
+    };
+    document.getElementById("btnOrbit").onclick = function () {
+      autoOrbit = !autoOrbit;
+      statusEl.textContent = (autoOrbit ? "Auto-orbit on · " : "Auto-orbit off · ") + statusEl.textContent.replace(/^Auto-orbit (on|off) · /, "");
+    };
+
+    engine.runRenderLoop(function () {
+      if (autoOrbit && camera) camera.alpha += 0.003;
+      scene.render();
+    });
+    window.addEventListener("resize", function () { engine.resize(); });
+  }
+
+  main();
+})();
+</script>
+</body>
+</html>
