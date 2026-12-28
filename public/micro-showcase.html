@@ -1,0 +1,250 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"/>
+<meta name="theme-color" content="#02040a"/>
+<title>SPC — Radiolaria Micro Hero</title>
+<style>
+html,body{margin:0;height:100%;background:#02040a;overflow:hidden;font-family:system-ui,sans-serif}
+#view{width:100%;height:100%;display:block;touch-action:none;outline:none}
+#hud{position:fixed;left:12px;top:12px;z-index:10;max-width:min(360px,calc(100vw - 24px));background:rgba(4,8,18,.82);color:#d8e4ff;border:1px solid rgba(120,180,255,.25);border-radius:10px;padding:10px 12px;backdrop-filter:blur(8px);font-size:13px;line-height:1.35}
+#hud.collapsed #hudBody{display:none}
+.hud-top{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.tag{font-size:11px;letter-spacing:.04em;color:#7eb6ff;text-transform:uppercase}
+#hudToggle,.hud-fab{background:rgba(40,70,120,.5);border:1px solid rgba(140,190,255,.35);color:#e8f0ff;border-radius:6px;width:28px;height:28px;cursor:pointer}
+.hud-fab{position:fixed;left:12px;top:12px;z-index:11}
+h1{margin:8px 0 6px;font-size:16px;font-weight:650}
+#status{color:#9ec0ff;margin:6px 0}
+.hint{color:#8a9bb8;font-size:12px;margin:8px 0 0}
+.row{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+button.action{background:rgba(50,100,180,.45);border:1px solid rgba(140,190,255,.4);color:#eef5ff;border-radius:6px;padding:6px 10px;cursor:pointer;font-size:12px}
+button.action.primary{background:rgba(40,140,220,.55)}
+</style>
+</head>
+<body>
+<div id="hud">
+  <div class="hud-top">
+    <div class="tag">SPC / GROK · Biological micro hero</div>
+    <button type="button" id="hudToggle" title="Minimize">−</button>
+  </div>
+  <div id="hudBody">
+    <h1>Radiolaria silica lattice</h1>
+    <p>Dense procedural micro-organism: geodesic silica shell, pore lattice, radial spines, inner core.</p>
+    <p id="status">Loading Babylon…</p>
+    <div class="row">
+      <button type="button" class="action primary" id="btnDense">Dense</button>
+      <button type="button" class="action" id="btnUltra">Ultra lattice</button>
+    </div>
+    <p class="hint">Drag orbit · pinch zoom · − hides HUD</p>
+  </div>
+</div>
+<button type="button" id="hudShow" class="hud-fab" hidden>ℹ</button>
+<canvas id="view"></canvas>
+<script src="https://cdn.babylonjs.com/babylon.js"></script>
+<script>
+(function () {
+  const canvas = document.getElementById("view");
+  const statusEl = document.getElementById("status");
+  const hud = document.getElementById("hud");
+  const hudToggle = document.getElementById("hudToggle");
+  const hudShow = document.getElementById("hudShow");
+  function setHudCollapsed(c) {
+    hud.classList.toggle("collapsed", c);
+    hudShow.hidden = !c;
+    try { localStorage.setItem("spc-micro-hud", c ? "1" : "0"); } catch (e) {}
+  }
+  hudToggle.onclick = function () { setHudCollapsed(true); };
+  hudShow.onclick = function () { setHudCollapsed(false); };
+  try { if (localStorage.getItem("spc-micro-hud") === "1") setHudCollapsed(true); } catch (e) {}
+
+  function icosahedronVertices() {
+    const t = (1 + Math.sqrt(5)) / 2;
+    const raw = [[-1,t,0],[1,t,0],[-1,-t,0],[1,-t,0],[0,-1,t],[0,1,t],[0,-1,-t],[0,1,-t],[t,0,-1],[t,0,1],[-t,0,-1],[-t,0,1]];
+    return raw.map(function (p) { return new BABYLON.Vector3(p[0], p[1], p[2]).normalize(); });
+  }
+  function icosahedronFaces() {
+    return [[0,11,5],[0,5,1],[0,1,7],[0,7,10],[0,10,11],[1,5,9],[5,11,4],[11,10,2],[10,7,6],[7,1,8],[3,9,4],[3,4,2],[3,2,6],[3,6,8],[3,8,9],[4,9,5],[2,4,11],[6,2,10],[8,6,7],[9,8,1]];
+  }
+  function midpointKey(a, b) { return a < b ? a + "_" + b : b + "_" + a; }
+  function buildGeodesic(subdiv) {
+    var verts = icosahedronVertices();
+    var faces = icosahedronFaces();
+    var cache = {};
+    function mid(i, j) {
+      var key = midpointKey(i, j);
+      if (cache[key] !== undefined) return cache[key];
+      var m = verts[i].add(verts[j]).normalize();
+      var idx = verts.length;
+      verts.push(m);
+      cache[key] = idx;
+      return idx;
+    }
+    for (var s = 0; s < subdiv; s++) {
+      var next = [];
+      cache = {};
+      for (var f = 0; f < faces.length; f++) {
+        var a = faces[f][0], b = faces[f][1], c = faces[f][2];
+        var ab = mid(a, b), bc = mid(b, c), ca = mid(c, a);
+        next.push([a, ab, ca], [b, bc, ab], [c, ca, bc], [ab, bc, ca]);
+      }
+      faces = next;
+    }
+    var edgeSet = {};
+    var edges = [];
+    for (var fi = 0; fi < faces.length; fi++) {
+      var face = faces[fi];
+      var pairs = [[face[0], face[1]], [face[1], face[2]], [face[2], face[0]]];
+      for (var pi = 0; pi < 3; pi++) {
+        var i = pairs[pi][0], j = pairs[pi][1];
+        var k = midpointKey(i, j);
+        if (!edgeSet[k]) { edgeSet[k] = 1; edges.push([i, j]); }
+      }
+    }
+    return { verts: verts, edges: edges };
+  }
+  function makeSilica(scene, name, albedo, metallic, roughness, emissive, alpha) {
+    var m = new BABYLON.PBRMaterial(name, scene);
+    m.albedoColor = albedo; m.metallic = metallic; m.roughness = roughness;
+    m.emissiveColor = emissive; m.environmentIntensity = 1.1;
+    if (alpha != null && alpha < 1) {
+      m.alpha = alpha;
+      m.transparencyMode = BABYLON.PBRMaterial.PBRMATERIAL_ALPHABLEND;
+    }
+    return m;
+  }
+  function tubeBetween(scene, name, a, b, radius, tess, mat) {
+    var tube = BABYLON.MeshBuilder.CreateTube(name, { path: [a.clone(), b.clone()], radius: radius, tessellation: tess, updatable: false }, scene);
+    tube.material = mat; tube.isPickable = false; tube.freezeWorldMatrix();
+    return tube;
+  }
+  function spineMesh(scene, name, origin, dir, length, baseR, tipR, tess, mat) {
+    var cyl = BABYLON.MeshBuilder.CreateCylinder(name, {
+      height: length, diameterTop: tipR * 2, diameterBottom: baseR * 2, tessellation: tess, updatable: false
+    }, scene);
+    cyl.position.copyFrom(origin.add(dir.scale(length * 0.5)));
+    var up = BABYLON.Vector3.Up();
+    if (Math.abs(BABYLON.Vector3.Dot(up, dir)) > 0.999) {
+      cyl.rotation.x = dir.y < 0 ? Math.PI : 0;
+    } else {
+      var axis = BABYLON.Vector3.Cross(up, dir).normalize();
+      var angle = Math.acos(Math.max(-1, Math.min(1, BABYLON.Vector3.Dot(up, dir))));
+      cyl.rotate(axis, angle);
+    }
+    cyl.material = mat; cyl.isPickable = false; cyl.freezeWorldMatrix();
+    return cyl;
+  }
+  function createRadiolaria(scene, quality) {
+    var subdiv = quality === "ultra" ? 4 : 3;
+    var tubeTess = quality === "ultra" ? 10 : 8;
+    var spineTess = quality === "ultra" ? 10 : 8;
+    var tubeRadius = quality === "ultra" ? 0.018 : 0.022;
+    var spineEvery = quality === "ultra" ? 1 : 2;
+    var scale = 2.4;
+    var geo = buildGeodesic(subdiv);
+    var verts = geo.verts, edges = geo.edges;
+    var root = new BABYLON.Mesh("radiolaria_" + quality, scene);
+    var latticeMat = makeSilica(scene, "silicaLattice", new BABYLON.Color3(0.72, 0.86, 0.95), 0.35, 0.18, new BABYLON.Color3(0.03, 0.08, 0.14));
+    var spineMat = makeSilica(scene, "silicaSpine", new BABYLON.Color3(0.85, 0.92, 1.0), 0.25, 0.28, new BABYLON.Color3(0.04, 0.1, 0.16));
+    var coreMat = makeSilica(scene, "silicaCore", new BABYLON.Color3(0.15, 0.45, 0.55), 0.05, 0.35, new BABYLON.Color3(0.08, 0.35, 0.42), 0.92);
+    var edgeCount = 0;
+    for (var i = 0; i < edges.length; i++) {
+      var ia = edges[i][0], ib = edges[i][1];
+      var tube = tubeBetween(scene, "edge_" + i, verts[ia].scale(scale), verts[ib].scale(scale), tubeRadius * scale * 0.42, tubeTess, latticeMat);
+      tube.parent = root; edgeCount++;
+    }
+    var spineCount = 0;
+    for (var si = 0; si < verts.length; si += spineEvery) {
+      var dir = verts[si].clone().normalize();
+      var origin = dir.scale(scale * 0.98);
+      var len = scale * (0.35 + (si % 5) * 0.04);
+      var spine = spineMesh(scene, "spine_" + si, origin, dir, len, tubeRadius * scale * 0.55, tubeRadius * scale * 0.08, spineTess, spineMat);
+      spine.parent = root; spineCount++;
+    }
+    for (var sj = 1; sj < verts.length; sj += spineEvery * 3) {
+      var dir2 = verts[sj].clone().normalize();
+      var origin2 = dir2.scale(scale * 0.98);
+      var spine2 = spineMesh(scene, "spine_s_" + sj, origin2, dir2, scale * 0.18, tubeRadius * scale * 0.35, tubeRadius * scale * 0.06, Math.max(6, spineTess - 2), spineMat);
+      spine2.parent = root; spineCount++;
+    }
+    var core = BABYLON.MeshBuilder.CreateIcoSphere("core", { radius: scale * 0.55, subdivisions: quality === "ultra" ? 4 : 3 }, scene);
+    core.material = coreMat; core.parent = root; core.isPickable = false; core.freezeWorldMatrix();
+    var inner = buildGeodesic(Math.max(1, subdiv - 1));
+    var innerScale = scale * 0.72;
+    var innerMat = makeSilica(scene, "silicaInner", new BABYLON.Color3(0.55, 0.75, 0.9), 0.4, 0.2, new BABYLON.Color3(0.05, 0.12, 0.2));
+    for (var ii = 0; ii < inner.edges.length; ii++) {
+      var ia2 = inner.edges[ii][0], ib2 = inner.edges[ii][1];
+      var tube2 = tubeBetween(scene, "inner_edge_" + ii, inner.verts[ia2].scale(innerScale), inner.verts[ib2].scale(innerScale), tubeRadius * scale * 0.28, Math.max(6, tubeTess - 2), innerMat);
+      tube2.parent = root; edgeCount++;
+    }
+    var triangleCount = 0, vertexCount = 0;
+    var children = root.getChildMeshes(true);
+    for (var ci = 0; ci < children.length; ci++) {
+      var idx = children[ci].getIndices();
+      var pos = children[ci].getVerticesData(BABYLON.VertexBuffer.PositionKind);
+      if (idx) triangleCount += idx.length / 3;
+      if (pos) vertexCount += pos.length / 3;
+    }
+    return { triangleCount: triangleCount, spineCount: spineCount, edgeCount: edgeCount, quality: quality };
+  }
+  function createSpores(scene, count) {
+    var root = new BABYLON.Mesh("spores", scene);
+    var mat = makeSilica(scene, "sporeMat", new BABYLON.Color3(0.9, 0.55, 0.35), 0.1, 0.4, new BABYLON.Color3(0.15, 0.05, 0.02));
+    for (var i = 0; i < count; i++) {
+      var s = BABYLON.MeshBuilder.CreateIcoSphere("spore_" + i, { radius: 0.08 + Math.random() * 0.12, subdivisions: 2 }, scene);
+      var a = Math.random() * Math.PI * 2, b = Math.acos(2 * Math.random() - 1), r = 4.2 + Math.random() * 2.5;
+      s.position.set(r * Math.sin(b) * Math.cos(a), r * Math.cos(b) * 0.6, r * Math.sin(b) * Math.sin(a));
+      s.material = mat; s.parent = root; s.freezeWorldMatrix();
+    }
+  }
+  function clearHero(scene) {
+    var meshes = scene.meshes.slice();
+    for (var i = 0; i < meshes.length; i++) {
+      var n = meshes[i].name || "";
+      if (/^(radiolaria_|edge_|spine_|inner_edge_|core$|spores$|spore_)/.test(n)) meshes[i].dispose(false, true);
+    }
+  }
+
+  var engine = new BABYLON.Engine(canvas, true, { preserveDrawingBuffer: true, adaptToDeviceRatio: true });
+  var backend = "WebGL2";
+  var scene = new BABYLON.Scene(engine);
+  scene.clearColor = new BABYLON.Color4(0.01, 0.015, 0.03, 1);
+  var camera = new BABYLON.ArcRotateCamera("cam", Math.PI * 0.35, Math.PI * 0.42, 9.5, BABYLON.Vector3.Zero(), scene);
+  camera.attachControl(canvas, true);
+  camera.lowerRadiusLimit = 3.5; camera.upperRadiusLimit = 22; camera.wheelPrecision = 40; camera.minZ = 0.1;
+  var hemi = new BABYLON.HemisphericLight("hemi", new BABYLON.Vector3(0.2, 1, 0.3), scene);
+  hemi.intensity = 0.35; hemi.groundColor = new BABYLON.Color3(0.02, 0.04, 0.08);
+  var key = new BABYLON.PointLight("key", new BABYLON.Vector3(4, 5, -3), scene); key.intensity = 18; key.diffuse = new BABYLON.Color3(0.55, 0.75, 1);
+  var rim = new BABYLON.PointLight("rim", new BABYLON.Vector3(-5, -2, 4), scene); rim.intensity = 12; rim.diffuse = new BABYLON.Color3(0.2, 0.7, 0.9);
+  var fill = new BABYLON.PointLight("fill", new BABYLON.Vector3(0, -4, -2), scene); fill.intensity = 6; fill.diffuse = new BABYLON.Color3(0.4, 0.25, 0.55);
+  var stage = BABYLON.MeshBuilder.CreateDisc("stage", { radius: 8, tessellation: 64 }, scene);
+  stage.rotation.x = Math.PI / 2; stage.position.y = -3.2;
+  var sm = new BABYLON.StandardMaterial("stageMat", scene);
+  sm.diffuseColor = new BABYLON.Color3(0.03, 0.04, 0.06); sm.specularColor = new BABYLON.Color3(0.05, 0.08, 0.1);
+  stage.material = sm; stage.isPickable = false; stage.freezeWorldMatrix();
+  try { var glow = new BABYLON.GlowLayer("glow", scene, { blurKernelSize: 32 }); glow.intensity = 0.55; } catch (e) {}
+
+  var building = false;
+  function build(quality) {
+    if (building) return;
+    building = true;
+    statusEl.textContent = "Building " + quality + " lattice…";
+    setTimeout(function () {
+      clearHero(scene);
+      var t0 = performance.now();
+      var result = createRadiolaria(scene, quality);
+      createSpores(scene, quality === "ultra" ? 28 : 18);
+      statusEl.textContent = backend + " · " + result.quality + " · ~" + Math.round(result.triangleCount).toLocaleString() + " tris · " + result.edgeCount + " edges · " + result.spineCount + " spines · " + (performance.now() - t0).toFixed(0) + "ms";
+      building = false;
+    }, 20);
+  }
+  document.getElementById("btnDense").onclick = function () { build("dense"); };
+  document.getElementById("btnUltra").onclick = function () { build("ultra"); };
+  build("dense");
+  engine.runRenderLoop(function () { scene.render(); });
+  window.addEventListener("resize", function () { engine.resize(); });
+  statusEl.textContent = "Engine ready";
+})();
+</script>
+</body>
+</html>
