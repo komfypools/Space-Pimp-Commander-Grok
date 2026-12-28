@@ -1,0 +1,404 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"/>
+<title>SPC — ~1M poly / voxel gameplay scale</title>
+<style>
+html,body{margin:0;height:100%;background:#05070c;overflow:hidden;font-family:system-ui,sans-serif;color:#e8eef8}
+#v{width:100%;height:100%;display:block;touch-action:none}
+#hud{position:fixed;left:10px;top:10px;z-index:5;max-width:min(440px,calc(100vw - 20px));background:rgba(6,10,18,.92);border:1px solid rgba(100,140,200,.35);border-radius:10px;padding:10px 12px;font-size:13px;line-height:1.35;backdrop-filter:blur(10px)}
+#hud.collapsed #body{display:none}
+.tag{font-size:11px;color:#7eb0ff;letter-spacing:.04em;text-transform:uppercase}
+h1{margin:4px 0 8px;font-size:16px}
+#stats{color:#a8c8ff;white-space:pre-line;margin:8px 0;font-variant-numeric:tabular-nums}
+button{background:rgba(40,70,140,.55);border:1px solid rgba(120,160,255,.4);color:#eef;border-radius:6px;padding:7px 11px;cursor:pointer;font-size:12px;margin:2px 2px 0 0}
+#t{float:right;width:28px;height:28px;padding:0}
+.hint{color:#7a889c;font-size:12px;margin-top:8px}
+#bar{height:4px;background:#1a2230;border-radius:2px;margin:6px 0;overflow:hidden}
+#bar>i{display:block;height:100%;width:0;background:linear-gradient(90deg,#3a7,#5af);transition:width .15s}
+</style>
+</head>
+<body>
+<div id="hud">
+  <button type="button" id="t">−</button>
+  <div class="tag">SPC / Grok · gameplay density</div>
+  <div id="body">
+    <h1>~1M class poly + voxels</h1>
+    <div id="bar"><i id="prog"></i></div>
+    <div id="stats">Building…</div>
+    <div>
+      <button type="button" id="dig">Carve crater</button>
+      <button type="button" id="orbit">Auto-orbit</button>
+      <button type="button" id="quality">Quality cycle</button>
+    </div>
+    <p class="hint">Drag orbit · pinch/scroll zoom · this is density for gameplay, not a balloon prop</p>
+  </div>
+</div>
+<canvas id="v"></canvas>
+<script src="https://cdn.babylonjs.com/babylon.js"></script>
+<script>
+(function () {
+  var canvas = document.getElementById('v');
+  var statsEl = document.getElementById('stats');
+  var prog = document.getElementById('prog');
+  var hud = document.getElementById('hud');
+  document.getElementById('t').onclick = function () { hud.classList.toggle('collapsed'); };
+
+  var engine = new BABYLON.Engine(canvas, true, {
+    adaptToDeviceRatio: true,
+    powerPreference: 'high-performance'
+  });
+  var scene = new BABYLON.Scene(engine);
+  scene.clearColor = new BABYLON.Color4(0.02, 0.03, 0.05, 1);
+  scene.fogMode = BABYLON.Scene.FOGMODE_EXP2;
+  scene.fogDensity = 0.012;
+  scene.fogColor = new BABYLON.Color3(0.04, 0.05, 0.08);
+
+  var cam = new BABYLON.ArcRotateCamera('c', -0.85, 1.05, 52, new BABYLON.Vector3(0, 8, 0), scene);
+  cam.attachControl(canvas, true);
+  cam.lowerRadiusLimit = 8;
+  cam.upperRadiusLimit = 120;
+  cam.wheelPrecision = 18;
+  cam.panningSensibility = 80;
+
+  var hemi = new BABYLON.HemisphericLight('h', new BABYLON.Vector3(0.15, 1, 0.25), scene);
+  hemi.intensity = 0.35;
+  var sun = new BABYLON.DirectionalLight('s', new BABYLON.Vector3(-0.35, -1, -0.25), scene);
+  sun.position = new BABYLON.Vector3(30, 50, 20);
+  sun.intensity = 1.25;
+  try {
+    var glow = new BABYLON.GlowLayer('g', scene, { blurKernelSize: 48 });
+    glow.intensity = 0.45;
+  } catch (e) {}
+
+  function setProg(p, msg) {
+    prog.style.width = Math.round(p * 100) + '%';
+    if (msg) statsEl.textContent = msg;
+  }
+
+  // ——— Dense poly organics (noise-displaced high subdiv) ———
+  // Ico subdiv 6 ≈ 81,920 faces each. Several of these + ground + voxels → ~1M class.
+  var polyTris = 0;
+  var quality = 1; // 0 med, 1 high, 2 ultra
+  var polyRoot = new BABYLON.TransformNode('poly', scene);
+
+  function noise3(x, y, z) {
+    // cheap layered value noise-ish
+    return (
+      Math.sin(x * 1.7 + y * 2.1) * Math.cos(z * 1.9 + x * 0.8) * 0.55 +
+      Math.sin(x * 4.3 - z * 3.1) * Math.cos(y * 3.7) * 0.28 +
+      Math.sin(x * 9.1 + y * 8.3 + z * 7.7) * 0.12
+    );
+  }
+
+  function makeOrganic(name, radius, subdiv, pos, col, emit) {
+    var mesh = BABYLON.MeshBuilder.CreateIcoSphere(name, {
+      radius: radius,
+      subdivisions: subdiv,
+      flat: false
+    }, scene);
+    var posData = mesh.getVerticesData(BABYLON.VertexBuffer.PositionKind);
+    for (var i = 0; i < posData.length; i += 3) {
+      var x = posData[i], y = posData[i + 1], z = posData[i + 2];
+      var len = Math.sqrt(x * x + y * y + z * z) || 1;
+      var nx = x / len, ny = y / len, nz = z / len;
+      var n = noise3(nx * 3.2, ny * 3.2, nz * 3.2);
+      // lobe asymmetry + ridges
+      var lobe = 1 + 0.22 * n + 0.08 * Math.abs(Math.sin(ny * 6 + nx * 4));
+      if (ny > 0.35) lobe += 0.15 * ny * ny; // upward swell
+      posData[i] = nx * radius * lobe;
+      posData[i + 1] = ny * radius * lobe;
+      posData[i + 2] = nz * radius * lobe;
+    }
+    mesh.updateVerticesData(BABYLON.VertexBuffer.PositionKind, posData);
+    mesh.createNormals(true);
+    var mat = new BABYLON.PBRMaterial(name + 'm', scene);
+    mat.albedoColor = col;
+    mat.metallic = 0.05;
+    mat.roughness = 0.38;
+    mat.emissiveColor = emit || BABYLON.Color3.Black();
+    try {
+      mat.subSurface.isTranslucencyEnabled = true;
+      mat.subSurface.translucencyIntensity = 0.55;
+      mat.subSurface.tintColor = col;
+    } catch (e) {}
+    mesh.material = mat;
+    mesh.position.copyFrom(pos);
+    mesh.parent = polyRoot;
+    var ind = mesh.getIndices();
+    polyTris += ind ? ind.length / 3 : 0;
+    return mesh;
+  }
+
+  function buildPoly(level) {
+    // clear previous poly children
+    polyRoot.getChildMeshes().forEach(function (m) { m.dispose(); });
+    polyTris = 0;
+    var subdivMain = level === 2 ? 7 : level === 1 ? 6 : 5;
+    var subdivSide = level === 2 ? 6 : level === 1 ? 5 : 4;
+    // subdiv 7 ≈ 327k faces; 6 ≈ 82k; 5 ≈ 20k
+    setProg(0.15, 'Building high-density organics…');
+    makeOrganic('core', 7.5, subdivMain,
+      new BABYLON.Vector3(-12, 9, 0),
+      new BABYLON.Color3(0.92, 0.42, 0.58),
+      new BABYLON.Color3(0.18, 0.04, 0.08));
+    makeOrganic('sat1', 4.2, subdivSide,
+      new BABYLON.Vector3(-18, 5, 6),
+      new BABYLON.Color3(0.55, 0.25, 0.7),
+      new BABYLON.Color3(0.08, 0.02, 0.14));
+    makeOrganic('sat2', 3.6, subdivSide,
+      new BABYLON.Vector3(-7, 4, -7),
+      new BABYLON.Color3(0.3, 0.7, 0.55),
+      new BABYLON.Color3(0.02, 0.12, 0.06));
+    makeOrganic('sat3', 5.0, subdivSide,
+      new BABYLON.Vector3(-14, 3, 10),
+      new BABYLON.Color3(0.95, 0.55, 0.35),
+      new BABYLON.Color3(0.12, 0.04, 0.02));
+    // ridged lattice shell (extra density)
+    var shell = BABYLON.MeshBuilder.CreateIcoSphere('shell', {
+      radius: 9.2, subdivisions: Math.max(4, subdivSide - 1), sideOrientation: BABYLON.Mesh.DOUBLESIDE
+    }, scene);
+    var sp = shell.getVerticesData(BABYLON.VertexBuffer.PositionKind);
+    for (var i = 0; i < sp.length; i += 3) {
+      var x = sp[i], y = sp[i + 1], z = sp[i + 2];
+      var len = Math.sqrt(x * x + y * y + z * z) || 1;
+      var nx = x / len, ny = y / len, nz = z / len;
+      var ridge = 1 + 0.12 * Math.sin(nx * 18) * Math.sin(ny * 16) * Math.sin(nz * 14);
+      sp[i] = nx * 9.2 * ridge;
+      sp[i + 1] = ny * 9.2 * ridge;
+      sp[i + 2] = nz * 9.2 * ridge;
+    }
+    shell.updateVerticesData(BABYLON.VertexBuffer.PositionKind, sp);
+    shell.createNormals(true);
+    var sm = new BABYLON.PBRMaterial('shellm', scene);
+    sm.albedoColor = new BABYLON.Color3(0.25, 0.55, 0.85);
+    sm.metallic = 0.15;
+    sm.roughness = 0.25;
+    sm.alpha = 0.35;
+    sm.transparencyMode = BABYLON.PBRMaterial.PBRMATERIAL_ALPHABLEND;
+    sm.emissiveColor = new BABYLON.Color3(0.05, 0.12, 0.25);
+    shell.material = sm;
+    shell.position.set(-12, 9, 0);
+    shell.parent = polyRoot;
+    var sind = shell.getIndices();
+    polyTris += sind ? sind.length / 3 : 0;
+  }
+
+  // ——— Voxel terrain (chunked density) ———
+  // 96³ = 884,736 cells — gameplay-scale volume
+  var VS = 96;
+  var voxels = new Uint8Array(VS * VS * VS);
+  var occupied = 0;
+  var voxelTris = 0;
+  var voxelMesh = null;
+
+  function vidx(x, y, z) { return x + VS * (y + VS * z); }
+  function vin(x, y, z) {
+    return x >= 0 && y >= 0 && z >= 0 && x < VS && y < VS && z < VS;
+  }
+
+  function genVoxels() {
+    occupied = 0;
+    for (var z = 0; z < VS; z++) {
+      for (var x = 0; x < VS; x++) {
+        var nx = x / VS, nz = z / VS;
+        var h =
+          10 +
+          Math.floor(
+            8 * Math.sin(nx * 7.2) * Math.cos(nz * 6.5) +
+            4 * Math.sin(nx * 14 + nz * 11) +
+            2 * Math.sin(nx * 28) * Math.cos(nz * 22)
+          );
+        for (var y = 0; y < VS; y++) {
+          var solid = 0;
+          if (y <= h) solid = 1;
+          // cavern hollow
+          var cx = x - 48, cy = y - 14, cz = z - 48;
+          if (cx * cx * 0.6 + cy * cy * 1.4 + cz * cz * 0.6 < 220) solid = 0;
+          // pillars / growths
+          var d1 = (x - 30) * (x - 30) + (z - 40) * (z - 40);
+          if (d1 < 25 && y < 28 && y > 6) solid = 2;
+          var d2 = (x - 62) * (x - 62) + (z - 55) * (z - 55);
+          if (d2 < 36 && y < 32 && y > 5) solid = 3;
+          // surface clusters
+          if (y > h && y < h + 4) {
+            var c = Math.sin(x * 0.55) * Math.cos(z * 0.5) * Math.sin(y * 0.9);
+            if (c > 0.82) solid = 4;
+          }
+          voxels[vidx(x, y, z)] = solid;
+          if (solid) occupied++;
+        }
+      }
+    }
+  }
+
+  var palette = [
+    null,
+    new BABYLON.Color3(0.22, 0.28, 0.18),
+    new BABYLON.Color3(0.7, 0.3, 0.45),
+    new BABYLON.Color3(0.35, 0.65, 0.55),
+    new BABYLON.Color3(0.9, 0.5, 0.25)
+  ];
+
+  function greedyMesh() {
+    setProg(0.55, 'Greedy meshing ' + VS + '³ voxels…');
+    var positions = [], indices = [], colors = [], normals = [];
+    function addQuad(v0, v1, v2, v3, n, col) {
+      var base = positions.length / 3;
+      function push(v) {
+        positions.push(v.x, v.y, v.z);
+        normals.push(n.x, n.y, n.z);
+        colors.push(col.r, col.g, col.b, 1);
+      }
+      push(v0); push(v1); push(v2); push(v3);
+      indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+    }
+    var dims = [VS, VS, VS];
+    for (var d = 0; d < 3; d++) {
+      var u = (d + 1) % 3, v = (d + 2) % 3;
+      var x = [0, 0, 0], q = [0, 0, 0];
+      q[d] = 1;
+      var mask = new Int32Array(dims[u] * dims[v]);
+      for (x[d] = -1; x[d] < dims[d];) {
+        var n = 0;
+        for (x[v] = 0; x[v] < dims[v]; x[v]++) {
+          for (x[u] = 0; x[u] < dims[u]; x[u]++) {
+            var a = vin(x[0], x[1], x[2]) ? voxels[vidx(x[0], x[1], x[2])] : 0;
+            var b = vin(x[0] + q[0], x[1] + q[1], x[2] + q[2])
+              ? voxels[vidx(x[0] + q[0], x[1] + q[1], x[2] + q[2])] : 0;
+            mask[n++] = a !== b ? (a ? a : -b) : 0;
+          }
+        }
+        x[d]++;
+        n = 0;
+        for (var j = 0; j < dims[v]; j++) {
+          for (var i = 0; i < dims[u];) {
+            var c = mask[n];
+            if (c) {
+              var w = 1;
+              while (i + w < dims[u] && mask[n + w] === c) w++;
+              var h = 1, done = false;
+              while (j + h < dims[v] && !done) {
+                for (var k = 0; k < w; k++) {
+                  if (mask[n + k + h * dims[u]] !== c) { done = true; break; }
+                }
+                if (!done) h++;
+              }
+              x[u] = i; x[v] = j;
+              var du = [0, 0, 0], dv = [0, 0, 0];
+              du[u] = w; dv[v] = h;
+              var solid = Math.abs(c);
+              var col = palette[solid] || new BABYLON.Color3(1, 1, 1);
+              var flip = c > 0;
+              var p0 = new BABYLON.Vector3(x[0], x[1], x[2]);
+              var p1 = new BABYLON.Vector3(x[0] + du[0], x[1] + du[1], x[2] + du[2]);
+              var p2 = new BABYLON.Vector3(x[0] + du[0] + dv[0], x[1] + du[1] + dv[1], x[2] + du[2] + dv[2]);
+              var p3 = new BABYLON.Vector3(x[0] + dv[0], x[1] + dv[1], x[2] + dv[2]);
+              var nn = new BABYLON.Vector3(q[0], q[1], q[2]);
+              if (!flip) {
+                nn.scaleInPlace(-1);
+                addQuad(p0, p3, p2, p1, nn, col);
+              } else {
+                addQuad(p0, p1, p2, p3, nn, col);
+              }
+              for (var bj = 0; bj < h; bj++)
+                for (var bi = 0; bi < w; bi++)
+                  mask[n + bi + bj * dims[u]] = 0;
+              i += w; n += w;
+            } else { i++; n++; }
+          }
+        }
+      }
+    }
+    if (voxelMesh) voxelMesh.dispose();
+    var vd = new BABYLON.VertexData();
+    vd.positions = positions;
+    vd.indices = indices;
+    vd.normals = normals;
+    vd.colors = colors;
+    voxelMesh = new BABYLON.Mesh('vox', scene);
+    vd.applyToMesh(voxelMesh, true);
+    var mat = new BABYLON.StandardMaterial('vm', scene);
+    mat.vertexColors = true;
+    mat.specularColor = BABYLON.Color3.Black();
+    voxelMesh.material = mat;
+    voxelMesh.position.set(8, 0, -VS * 0.28);
+    voxelMesh.scaling.set(0.32, 0.32, 0.32);
+    voxelTris = indices.length / 3;
+  }
+
+  function digCrater() {
+    var cx = 30 + ((Math.random() * 36) | 0);
+    var cz = 30 + ((Math.random() * 36) | 0);
+    var cy = 12;
+    var r2 = 64;
+    for (var z = cz - 10; z <= cz + 10; z++)
+      for (var x = cx - 10; x <= cx + 10; x++)
+        for (var y = cy - 8; y <= cy + 10; y++) {
+          if (!vin(x, y, z)) continue;
+          var dx = x - cx, dy = y - cy, dz = z - cz;
+          if (dx * dx + dy * dy * 0.7 + dz * dz < r2) {
+            if (voxels[vidx(x, y, z)]) {
+              voxels[vidx(x, y, z)] = 0;
+              occupied--;
+            }
+          }
+        }
+    greedyMesh();
+    report();
+  }
+
+  var frames = 0, lastT = performance.now(), fps = 60;
+  var autoOrbit = false;
+
+  function report() {
+    var total = Math.round(polyTris + voxelTris);
+    statsEl.textContent =
+      'Engine: Babylon.js\n' +
+      'Quality: ' + ['MED', 'HIGH', 'ULTRA'][quality] + '\n' +
+      'Poly tris: ' + Math.round(polyTris).toLocaleString() + '\n' +
+      'Voxel grid: ' + VS + '³ (' + occupied.toLocaleString() + ' filled)\n' +
+      'Voxel surface tris (greedy): ' + Math.round(voxelTris).toLocaleString() + '\n' +
+      'Total rendered tris ≈ ' + total.toLocaleString() + '\n' +
+      'FPS ~ ' + fps.toFixed(0);
+  }
+
+  function buildAll() {
+    setProg(0.05, 'Allocating…');
+    buildPoly(quality);
+    setProg(0.4, 'Generating voxel volume…');
+    genVoxels();
+    greedyMesh();
+    setProg(1, 'Ready');
+    report();
+  }
+
+  // yield so UI paints
+  setTimeout(buildAll, 30);
+
+  document.getElementById('dig').onclick = digCrater;
+  document.getElementById('orbit').onclick = function () { autoOrbit = !autoOrbit; };
+  document.getElementById('quality').onclick = function () {
+    quality = (quality + 1) % 3;
+    buildAll();
+  };
+
+  engine.runRenderLoop(function () {
+    frames++;
+    var now = performance.now();
+    if (now - lastT > 500) {
+      fps = frames * 1000 / (now - lastT);
+      frames = 0;
+      lastT = now;
+      report();
+    }
+    if (autoOrbit) cam.alpha += 0.003;
+    polyRoot.rotation.y += 0.0015;
+    scene.render();
+  });
+  window.addEventListener('resize', function () { engine.resize(); });
+})();
+</script>
+</body>
+</html>
