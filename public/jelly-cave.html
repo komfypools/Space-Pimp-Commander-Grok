@@ -1,0 +1,374 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"/>
+<meta name="theme-color" content="#1a0812"/>
+<title>SPC — Jelly Cave (brain-slug physics)</title>
+<style>
+html,body{margin:0;height:100%;background:#0a0408;overflow:hidden;font-family:system-ui,sans-serif}
+#view{width:100%;height:100%;display:block;touch-action:none;outline:none}
+#hud{position:fixed;left:12px;top:12px;z-index:10;max-width:min(380px,calc(100vw - 24px));background:rgba(20,6,14,.88);color:#ffd6e8;border:1px solid rgba(255,120,180,.3);border-radius:10px;padding:10px 12px;backdrop-filter:blur(10px);font-size:13px;line-height:1.35}
+#hud.collapsed #hudBody{display:none}
+.hud-top{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.tag{font-size:11px;letter-spacing:.04em;color:#ff8ab8;text-transform:uppercase}
+#hudToggle,.hud-fab{background:rgba(120,40,70,.5);border:1px solid rgba(255,140,180,.4);color:#ffe8f2;border-radius:6px;width:28px;height:28px;cursor:pointer}
+.hud-fab{position:fixed;left:12px;top:12px;z-index:11}
+h1{margin:8px 0 6px;font-size:16px;font-weight:650}
+#status{color:#ffb0d0;margin:6px 0}
+.hint{color:#c898a8;font-size:12px;margin:8px 0 0}
+.row{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+button.action{background:rgba(160,40,90,.5);border:1px solid rgba(255,140,180,.45);color:#fff0f6;border-radius:6px;padding:6px 10px;cursor:pointer;font-size:12px}
+button.action.primary{background:rgba(220,50,120,.6)}
+</style>
+</head>
+<body>
+<div id="hud">
+  <div class="hud-top">
+    <div class="tag">SPC / GROK · Jelly cave physics</div>
+    <button type="button" id="hudToggle" title="Minimize">−</button>
+  </div>
+  <div id="hudBody">
+    <h1>Pink brain-slug cave</h1>
+    <p>Soft pink jelly forms (brain-slug / lobe clusters) settling in a cave — bounce, pile, roll.</p>
+    <p id="status">Loading…</p>
+    <div class="row">
+      <button type="button" class="action primary" id="btnSpawn">Spawn cluster</button>
+      <button type="button" class="action" id="btnShake">Cave shake</button>
+      <button type="button" class="action" id="btnClear">Clear jellies</button>
+    </div>
+    <p class="hint">Drag orbit · pinch zoom · tap Spawn for more · − hides HUD</p>
+  </div>
+</div>
+<button type="button" id="hudShow" class="hud-fab" hidden>ℹ</button>
+<canvas id="view"></canvas>
+<script src="https://cdn.babylonjs.com/babylon.js"></script>
+<script src="https://cdn.babylonjs.com/havok/HavokPhysics_umd.js"></script>
+<script>
+(function () {
+  var canvas = document.getElementById("view");
+  var statusEl = document.getElementById("status");
+  var hud = document.getElementById("hud");
+  var hudToggle = document.getElementById("hudToggle");
+  var hudShow = document.getElementById("hudShow");
+  function setHudCollapsed(c) {
+    hud.classList.toggle("collapsed", c);
+    hudShow.hidden = !c;
+    try { localStorage.setItem("spc-jelly-hud", c ? "1" : "0"); } catch (e) {}
+  }
+  hudToggle.onclick = function () { setHudCollapsed(true); };
+  hudShow.onclick = function () { setHudCollapsed(false); };
+  try { if (localStorage.getItem("spc-jelly-hud") === "1") setHudCollapsed(true); } catch (e) {}
+
+  var jellies = [];
+  var hkPlugin = null;
+  var scene = null;
+  var engine = null;
+
+  function rand(a, b) { return a + Math.random() * (b - a); }
+
+  /** High-detail soft lobe blob — breast / brain-slug silhouette via multi-sphere merge look */
+  function createJellyBlob(scene, position, scale, variant) {
+    var root = new BABYLON.Mesh("jellyRoot", scene);
+    root.position.copyFrom(position);
+
+    // Materials: wet pink jelly with subsurface-ish glow
+    var mat = new BABYLON.PBRMaterial("jellyMat_" + Math.random().toString(36).slice(2), scene);
+    var hueShift = variant * 0.08;
+    mat.albedoColor = new BABYLON.Color3(0.95 - hueShift, 0.35 + hueShift * 0.5, 0.55 + hueShift);
+    mat.metallic = 0.05;
+    mat.roughness = 0.18;
+    mat.alpha = 0.88;
+    mat.transparencyMode = BABYLON.PBRMaterial.PBRMATERIAL_ALPHABLEND;
+    mat.emissiveColor = new BABYLON.Color3(0.35, 0.05, 0.12);
+    mat.subSurface.isRefractionEnabled = true;
+    mat.subSurface.indexOfRefraction = 1.4;
+    mat.subSurface.tintColor = new BABYLON.Color3(1.0, 0.4, 0.55);
+    mat.subSurface.minimumThickness = 0.2;
+    mat.subSurface.maximumThickness = 1.4;
+    mat.subSurface.isTranslucencyEnabled = true;
+    mat.subSurface.translucencyIntensity = 0.85;
+    try {
+      mat.sheen.isEnabled = true;
+      mat.sheen.color = new BABYLON.Color3(1, 0.85, 0.9);
+      mat.sheen.intensity = 0.35;
+    } catch (e) {}
+
+    var subdiv = 4;
+    // Main lobe (primary mass)
+    var main = BABYLON.MeshBuilder.CreateIcoSphere("lobeMain", {
+      radius: 0.55 * scale,
+      subdivisions: subdiv,
+      flat: false
+    }, scene);
+    // Secondary breast-like lobe offset
+    var lobe2 = BABYLON.MeshBuilder.CreateIcoSphere("lobe2", {
+      radius: 0.48 * scale,
+      subdivisions: subdiv
+    }, scene);
+    lobe2.position.set(0.42 * scale, 0.08 * scale, 0.05 * scale);
+    // Tertiary soft bulge (brain-slug ridge)
+    var lobe3 = BABYLON.MeshBuilder.CreateIcoSphere("lobe3", {
+      radius: 0.32 * scale,
+      subdivisions: subdiv
+    }, scene);
+    lobe3.position.set(-0.28 * scale, 0.22 * scale, 0.18 * scale);
+    // Underside attachment / stalk nub
+    var nub = BABYLON.MeshBuilder.CreateIcoSphere("nub", {
+      radius: 0.22 * scale,
+      subdivisions: 3
+    }, scene);
+    nub.position.set(0.05 * scale, -0.38 * scale, 0);
+
+    // Organic noise displacement on main lobe
+    [main, lobe2, lobe3].forEach(function (m, mi) {
+      var positions = m.getVerticesData(BABYLON.VertexBuffer.PositionKind);
+      if (!positions) return;
+      var seed = variant * 17 + mi * 3;
+      for (var i = 0; i < positions.length; i += 3) {
+        var x = positions[i], y = positions[i + 1], z = positions[i + 2];
+        var n =
+          Math.sin(x * 6.2 + seed) * Math.cos(y * 5.1 + seed * 0.7) * Math.sin(z * 4.8) * 0.045 * scale +
+          Math.sin((x + y) * 9.0 + seed) * 0.025 * scale;
+        var len = Math.sqrt(x * x + y * y + z * z) || 1;
+        var f = 1 + n / len;
+        positions[i] *= f;
+        positions[i + 1] *= f;
+        positions[i + 2] *= f;
+      }
+      m.updateVerticesData(BABYLON.VertexBuffer.PositionKind, positions);
+      m.createNormals(true);
+    });
+
+    var merged = BABYLON.Mesh.MergeMeshes([main, lobe2, lobe3, nub], true, true, undefined, false, true);
+    if (!merged) {
+      main.material = mat;
+      main.parent = root;
+      return root;
+    }
+    merged.material = mat;
+    merged.parent = root;
+    merged.isPickable = false;
+
+    // Physics proxy: sphere approximating mass (Havok works best with simple colliders)
+    var proxyR = 0.62 * scale;
+    var body = BABYLON.MeshBuilder.CreateSphere("physProxy", { diameter: proxyR * 2, segments: 8 }, scene);
+    body.position.copyFrom(position);
+    body.isVisible = false;
+    body.isPickable = false;
+
+    if (hkPlugin) {
+      var agg = new BABYLON.PhysicsAggregate(
+        body,
+        BABYLON.PhysicsShapeType.SPHERE,
+        { mass: 0.8 + scale * 0.6, restitution: 0.55, friction: 0.45 },
+        scene
+      );
+      // Soft-ish: lower mass density feel via linear damping
+      if (agg.body) {
+        agg.body.setLinearDamping(0.35);
+        agg.body.setAngularDamping(0.5);
+      }
+      body.physicsAggregate = agg;
+    }
+
+    // Follow visual to physics proxy each frame
+    root.metadata = { body: body, scale: scale };
+    jellies.push({ root: root, body: body, merged: merged });
+
+    return root;
+  }
+
+  function syncJellies() {
+    for (var i = 0; i < jellies.length; i++) {
+      var j = jellies[i];
+      if (j.body && j.root) {
+        j.root.position.copyFrom(j.body.position);
+        j.root.rotationQuaternion = j.body.rotationQuaternion
+          ? j.body.rotationQuaternion.clone()
+          : BABYLON.Quaternion.FromEulerVector(j.body.rotation);
+      }
+    }
+  }
+
+  function clearJellies() {
+    for (var i = 0; i < jellies.length; i++) {
+      var j = jellies[i];
+      if (j.body && j.body.physicsAggregate) j.body.physicsAggregate.dispose();
+      if (j.body) j.body.dispose();
+      if (j.root) j.root.dispose(false, true);
+    }
+    jellies = [];
+  }
+
+  function spawnCluster(count) {
+    var n = count || 8;
+    for (var i = 0; i < n; i++) {
+      var scale = rand(0.7, 1.45);
+      var pos = new BABYLON.Vector3(rand(-1.8, 1.8), rand(3.5, 7.5), rand(-1.8, 1.8));
+      createJellyBlob(scene, pos, scale, i + Math.random());
+    }
+    statusEl.textContent = "Jellies: " + jellies.length + " · physics " + (hkPlugin ? "Havok" : "off");
+  }
+
+  function buildCave(scene) {
+    // Cave bowl floor
+    var ground = BABYLON.MeshBuilder.CreateGround("floor", { width: 18, height: 18, subdivisions: 48 }, scene);
+    // Displace floor into uneven rock
+    var gpos = ground.getVerticesData(BABYLON.VertexBuffer.PositionKind);
+    for (var i = 0; i < gpos.length; i += 3) {
+      var x = gpos[i], z = gpos[i + 2];
+      var r = Math.sqrt(x * x + z * z);
+      gpos[i + 1] = Math.sin(x * 0.7) * Math.cos(z * 0.55) * 0.25 + (r > 7 ? (r - 7) * 0.8 : 0);
+    }
+    ground.updateVerticesData(BABYLON.VertexBuffer.PositionKind, gpos);
+    ground.createNormals(true);
+
+    var rockMat = new BABYLON.PBRMaterial("rock", scene);
+    rockMat.albedoColor = new BABYLON.Color3(0.12, 0.08, 0.1);
+    rockMat.metallic = 0.1;
+    rockMat.roughness = 0.92;
+    rockMat.emissiveColor = new BABYLON.Color3(0.02, 0.01, 0.02);
+    ground.material = rockMat;
+
+    // Dome walls — inverted hemisphere
+    var dome = BABYLON.MeshBuilder.CreateSphere("dome", {
+      diameter: 20,
+      segments: 48,
+      sideOrientation: BABYLON.Mesh.BACKSIDE
+    }, scene);
+    dome.position.y = 2;
+    var domeMat = new BABYLON.PBRMaterial("domeMat", scene);
+    domeMat.albedoColor = new BABYLON.Color3(0.08, 0.05, 0.07);
+    domeMat.metallic = 0.05;
+    domeMat.roughness = 0.95;
+    domeMat.emissiveColor = new BABYLON.Color3(0.04, 0.01, 0.03);
+    dome.material = domeMat;
+
+    // Stalactite-ish spikes
+    for (var s = 0; s < 14; s++) {
+      var a = (s / 14) * Math.PI * 2 + rand(-0.2, 0.2);
+      var rr = rand(3, 7);
+      var spike = BABYLON.MeshBuilder.CreateCylinder("spike" + s, {
+        height: rand(1.2, 2.8),
+        diameterTop: 0.05,
+        diameterBottom: rand(0.35, 0.7),
+        tessellation: 10
+      }, scene);
+      spike.position.set(Math.cos(a) * rr, rand(5.5, 8.5), Math.sin(a) * rr);
+      spike.material = rockMat;
+      spike.freezeWorldMatrix();
+    }
+
+    // Glowing fungal patches on walls
+    for (var g = 0; g < 10; g++) {
+      var ga = rand(0, Math.PI * 2);
+      var gh = rand(0.5, 4);
+      var gr = rand(5, 8.5);
+      var patch = BABYLON.MeshBuilder.CreateIcoSphere("glow" + g, { radius: rand(0.15, 0.4), subdivisions: 2 }, scene);
+      patch.position.set(Math.cos(ga) * gr, gh, Math.sin(ga) * gr);
+      var pm = new BABYLON.PBRMaterial("gmat" + g, scene);
+      pm.albedoColor = new BABYLON.Color3(0.8, 0.2, 0.45);
+      pm.emissiveColor = new BABYLON.Color3(0.5, 0.08, 0.2);
+      pm.roughness = 0.3;
+      patch.material = pm;
+      patch.freezeWorldMatrix();
+    }
+
+    if (hkPlugin) {
+      new BABYLON.PhysicsAggregate(ground, BABYLON.PhysicsShapeType.MESH, { mass: 0 }, scene);
+      // Invisible physics floor plane as backup
+      var floor = BABYLON.MeshBuilder.CreateGround("physFloor", { width: 20, height: 20 }, scene);
+      floor.isVisible = false;
+      floor.position.y = 0.05;
+      new BABYLON.PhysicsAggregate(floor, BABYLON.PhysicsShapeType.BOX, { mass: 0 }, scene);
+    }
+
+    return ground;
+  }
+
+  async function main() {
+    engine = new BABYLON.Engine(canvas, true, { preserveDrawingBuffer: true, adaptToDeviceRatio: true });
+    scene = new BABYLON.Scene(engine);
+    scene.clearColor = new BABYLON.Color4(0.04, 0.02, 0.03, 1);
+    scene.ambientColor = new BABYLON.Color3(0.15, 0.08, 0.1);
+
+    var camera = new BABYLON.ArcRotateCamera("cam", -Math.PI / 2.4, 1.15, 11, new BABYLON.Vector3(0, 1.2, 0), scene);
+    camera.attachControl(canvas, true);
+    camera.lowerRadiusLimit = 4;
+    camera.upperRadiusLimit = 18;
+    camera.lowerBetaLimit = 0.2;
+    camera.upperBetaLimit = Math.PI / 2.05;
+    camera.wheelPrecision = 40;
+    camera.minZ = 0.1;
+
+    var hemi = new BABYLON.HemisphericLight("hemi", new BABYLON.Vector3(0.2, 1, 0.3), scene);
+    hemi.intensity = 0.25;
+    hemi.groundColor = new BABYLON.Color3(0.15, 0.05, 0.08);
+
+    var key = new BABYLON.PointLight("key", new BABYLON.Vector3(2, 6, -3), scene);
+    key.intensity = 40;
+    key.diffuse = new BABYLON.Color3(1.0, 0.75, 0.85);
+
+    var pink = new BABYLON.PointLight("pink", new BABYLON.Vector3(-3, 2, 2), scene);
+    pink.intensity = 55;
+    pink.diffuse = new BABYLON.Color3(1.0, 0.25, 0.55);
+
+    var rim = new BABYLON.PointLight("rim", new BABYLON.Vector3(0, 1, 5), scene);
+    rim.intensity = 25;
+    rim.diffuse = new BABYLON.Color3(0.6, 0.2, 0.4);
+
+    try {
+      var glow = new BABYLON.GlowLayer("glow", scene, { blurKernelSize: 64 });
+      glow.intensity = 0.7;
+    } catch (e) {}
+
+    // Havok physics
+    statusEl.textContent = "Init Havok…";
+    try {
+      var havokInstance = await HavokPhysics();
+      hkPlugin = new BABYLON.HavokPlugin(true, havokInstance);
+      scene.enablePhysics(new BABYLON.Vector3(0, -9.81, 0), hkPlugin);
+      statusEl.textContent = "Havok on · building cave…";
+    } catch (e) {
+      console.warn("Havok failed", e);
+      hkPlugin = null;
+      statusEl.textContent = "Physics off (Havok failed) · cave only…";
+    }
+
+    buildCave(scene);
+    spawnCluster(12);
+
+    scene.onBeforeRenderObservable.add(syncJellies);
+
+    document.getElementById("btnSpawn").onclick = function () { spawnCluster(6); };
+    document.getElementById("btnClear").onclick = function () {
+      clearJellies();
+      statusEl.textContent = "Cleared · Spawn to drop more";
+    };
+    document.getElementById("btnShake").onclick = function () {
+      for (var i = 0; i < jellies.length; i++) {
+        var b = jellies[i].body;
+        if (b && b.physicsAggregate && b.physicsAggregate.body) {
+          var body = b.physicsAggregate.body;
+          body.applyImpulse(
+            new BABYLON.Vector3(rand(-4, 4), rand(2, 8), rand(-4, 4)),
+            b.position
+          );
+        }
+      }
+      statusEl.textContent = "Shake · " + jellies.length + " jellies";
+    };
+
+    engine.runRenderLoop(function () { scene.render(); });
+    window.addEventListener("resize", function () { engine.resize(); });
+  }
+
+  main().catch(function (e) {
+    statusEl.textContent = "Init failed: " + (e && e.message ? e.message : e);
+    console.error(e);
+  });
+})();
+</script>
+</body>
+</html>
