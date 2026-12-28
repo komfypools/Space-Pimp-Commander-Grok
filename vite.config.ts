@@ -19,6 +19,7 @@ export default defineConfig({
         havokFrontier: resolve(process.cwd(), "havok-frontier.html"),
         groveShowcase: resolve(process.cwd(), "grove-showcase.html"),
         heroShowcase: resolve(process.cwd(), "hero-showcase.html"),
+        microShowcase: resolve(process.cwd(), "micro-showcase.html"),
       },
     },
   },
