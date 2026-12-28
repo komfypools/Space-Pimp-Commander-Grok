@@ -1,3 +1,5 @@
+**Hero object (photogrammetry):** [hero-showcase.html](./hero-showcase.html) — one Poly Haven scan + HDRI, optional Gobkit dino.
+
 > **Grok sandbox.** Prefer this repo for Grok-led work. Shared upstream: https://github.com/komfypools/Space-Pimp-Commander
 
 # Space Pimp Commander

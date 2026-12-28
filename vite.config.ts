@@ -18,6 +18,7 @@ export default defineConfig({
         combinedFrontier: resolve(process.cwd(), "combined-frontier.html"),
         havokFrontier: resolve(process.cwd(), "havok-frontier.html"),
         groveShowcase: resolve(process.cwd(), "grove-showcase.html"),
+        heroShowcase: resolve(process.cwd(), "hero-showcase.html"),
       },
     },
   },
