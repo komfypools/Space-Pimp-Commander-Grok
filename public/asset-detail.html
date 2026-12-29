@@ -34,7 +34,8 @@ a{color:#9cf}
     </div>
     <p class="hint">Assets: <a href="https://polyhaven.com/a/coastal_cliff_01" target="_blank" rel="noopener">coastal_cliff_01</a> (~866k),
       <a href="https://polyhaven.com/a/boulder_01" target="_blank" rel="noopener">boulder_01</a> (~124k),
-      <a href="https://polyhaven.com/a/dead_tree_trunk" target="_blank" rel="noopener">dead_tree_trunk</a> (~102k). CC0 · Poly Haven.</p>
+      <a href="https://polyhaven.com/a/dead_tree_trunk" target="_blank" rel="noopener">dead_tree_trunk</a> (~102k). CC0 · Poly Haven.
+      Loader rewrites texture URIs via the official files API (jpg lives under Models/jpg/, not next to the glTF).</p>
   </div>
 </div>
 <canvas id="v"></canvas>
@@ -42,6 +43,7 @@ a{color:#9cf}
 <script src="https://cdn.babylonjs.com/loaders/babylonjs.loaders.min.js"></script>
 <script>
 (function () {
+  var UA = 'SpacePimpCommander-Grok/1.0 (https://github.com/komfypools/Space-Pimp-Commander-Grok; high-detail asset showcase)';
   var canvas = document.getElementById('v');
   var statsEl = document.getElementById('stats');
   var prog = document.getElementById('prog');
@@ -66,15 +68,11 @@ a{color:#9cf}
   cam.minZ = 0.05;
 
   var hemi = new BABYLON.HemisphericLight('h', new BABYLON.Vector3(0.2, 1, 0.3), scene);
-  hemi.intensity = 0.45;
+  hemi.intensity = 0.5;
   var sun = new BABYLON.DirectionalLight('s', new BABYLON.Vector3(-0.45, -1, -0.3), scene);
   sun.position = new BABYLON.Vector3(25, 40, 15);
-  sun.intensity = 1.35;
-  try {
-    scene.environmentIntensity = 0.85;
-  } catch (e) {}
+  sun.intensity = 1.4;
 
-  // Ground
   var ground = BABYLON.MeshBuilder.CreateGround('g', { width: 80, height: 80 }, scene);
   var gm = new BABYLON.PBRMaterial('gm', scene);
   gm.albedoColor = new BABYLON.Color3(0.12, 0.13, 0.11);
@@ -87,7 +85,13 @@ a{color:#9cf}
   var autoOrbit = false;
   var frames = 0, lastT = performance.now(), fps = 0;
   var loadLog = [];
-  var totalTris = 0;
+  var objectUrls = [];
+
+  var ASSETS = [
+    { id: 'coastal_cliff_01', name: 'Coastal Cliff 01', apiPolys: 865917, scale: 0.00008, pos: new BABYLON.Vector3(0, 0, -6), rotY: 0.4 },
+    { id: 'boulder_01', name: 'Boulder 01', apiPolys: 123976, scale: 0.004, pos: new BABYLON.Vector3(-4.5, 0.2, 2), rotY: 0.8 },
+    { id: 'dead_tree_trunk', name: 'Dead Tree Trunk', apiPolys: 101802, scale: 0.004, pos: new BABYLON.Vector3(5, 0.15, 1.5), rotY: -0.5 }
+  ];
 
   function setProg(p, msg) {
     prog.style.width = Math.round(p * 100) + '%';
@@ -105,100 +109,99 @@ a{color:#9cf}
 
   function report() {
     var active = scene.meshes.filter(function (m) { return m.isEnabled() && m.getTotalVertices() > 0; });
-    var tris = countTris(active);
-    totalTris = tris;
     statsEl.textContent =
       'Engine: Babylon.js + Poly Haven CC0\n' +
       'Texture pack: ' + texRes + '\n' +
-      'Scene triangles ≈ ' + Math.round(tris).toLocaleString() + '\n' +
+      'Scene triangles ≈ ' + Math.round(countTris(active)).toLocaleString() + '\n' +
       'Meshes: ' + active.length + '\n' +
       'FPS ~ ' + fps.toFixed(0) + '\n' +
       loadLog.join('\n');
   }
 
-  // Official polycounts from Poly Haven API (mesh density, independent of texture res)
-  var ASSETS = [
-    {
-      id: 'coastal_cliff_01',
-      name: 'Coastal Cliff 01',
-      apiPolys: 865917,
-      // mm scale in source is huge — normalize
-      scale: 0.00008,
-      pos: new BABYLON.Vector3(0, 0, -6),
-      rotY: 0.4
-    },
-    {
-      id: 'boulder_01',
-      name: 'Boulder 01',
-      apiPolys: 123976,
-      scale: 0.004,
-      pos: new BABYLON.Vector3(-4.5, 0.2, 2),
-      rotY: 0.8
-    },
-    {
-      id: 'dead_tree_trunk',
-      name: 'Dead Tree Trunk',
-      apiPolys: 101802,
-      scale: 0.004,
-      pos: new BABYLON.Vector3(5, 0.15, 1.5),
-      rotY: -0.5
-    }
-  ];
-
-  function baseUrl(id, res) {
-    return 'https://dl.polyhaven.org/file/ph-assets/Models/gltf/' + res + '/' + id + '/';
-  }
-  function fileName(id, res) {
-    return id + '_' + res + '.gltf';
-  }
-
   function clearLoaded() {
     ASSETS.forEach(function (a) {
       if (a.root) {
-        a.root.getChildMeshes().forEach(function (m) { m.dispose(false, true); });
+        a.root.getChildMeshes(true).forEach(function (m) { m.dispose(false, true); });
         a.root.dispose();
         a.root = null;
       }
     });
+    objectUrls.forEach(function (u) { try { URL.revokeObjectURL(u); } catch (e) {} });
+    objectUrls = [];
     loadLog = [];
+  }
+
+  async function fetchJson(url) {
+    var r = await fetch(url, { headers: { 'User-Agent': UA } });
+    if (!r.ok) throw new Error('HTTP ' + r.status + ' ' + url);
+    return r.json();
+  }
+
+  async function loadAsset(a, res) {
+    // 1) files API → include map with absolute texture + bin URLs
+    var files = await fetchJson('https://api.polyhaven.com/files/' + a.id);
+    var entry = files.gltf && files.gltf[res] && files.gltf[res].gltf;
+    if (!entry || !entry.url) throw new Error('No gltf entry for ' + res);
+    var includes = entry.include || {};
+
+    // 2) load glTF JSON and rewrite relative URIs to absolute include URLs
+    var gltf = await fetchJson(entry.url);
+    function mapUri(uri) {
+      if (!uri) return uri;
+      if (/^https?:\/\//i.test(uri)) return uri;
+      if (includes[uri] && includes[uri].url) return includes[uri].url;
+      // basename fallback
+      var base = uri.split('/').pop();
+      for (var k in includes) {
+        if (k === base || k.endsWith('/' + base) || k.split('/').pop() === base) {
+          return includes[k].url;
+        }
+      }
+      return uri;
+    }
+    if (gltf.buffers) {
+      gltf.buffers.forEach(function (b) { if (b.uri) b.uri = mapUri(b.uri); });
+    }
+    if (gltf.images) {
+      gltf.images.forEach(function (im) { if (im.uri) im.uri = mapUri(im.uri); });
+    }
+
+    // 3) load rewritten glTF from blob URL
+    var blob = new Blob([JSON.stringify(gltf)], { type: 'model/gltf+json' });
+    var objUrl = URL.createObjectURL(blob);
+    objectUrls.push(objUrl);
+
+    var result = await BABYLON.SceneLoader.ImportMeshAsync('', '', objUrl, scene, undefined, '.gltf');
+    var root = new BABYLON.TransformNode(a.id + '_root', scene);
+    result.meshes.forEach(function (m) {
+      if (!m.parent || m.parent === scene) m.parent = root;
+    });
+    result.transformNodes.forEach(function (t) {
+      if (!t.parent || t.parent === scene) t.parent = root;
+    });
+    root.scaling.setAll(a.scale);
+    root.position.copyFrom(a.pos);
+    root.rotation.y = a.rotY;
+    a.root = root;
+    var tris = countTris(result.meshes);
+    return tris;
   }
 
   async function loadAll() {
     clearLoaded();
-    setProg(0.05, 'Fetching Poly Haven glTFs (' + texRes + ')…');
-    var done = 0;
+    setProg(0.05, 'Fetching Poly Haven files API…');
     for (var i = 0; i < ASSETS.length; i++) {
       var a = ASSETS[i];
-      setProg((i + 0.2) / ASSETS.length, 'Loading ' + a.name + '…');
+      setProg((i + 0.15) / ASSETS.length, 'Loading ' + a.name + ' (' + texRes + ')…');
       try {
-        var result = await BABYLON.SceneLoader.ImportMeshAsync(
-          '',
-          baseUrl(a.id, texRes),
-          fileName(a.id, texRes),
-          scene
-        );
-        var root = new BABYLON.TransformNode(a.id + '_root', scene);
-        result.meshes.forEach(function (m) {
-          if (m.parent === null || m.parent === scene) m.parent = root;
-        });
-        // also reparent top-level transform nodes from loader
-        result.transformNodes.forEach(function (t) {
-          if (!t.parent || t.parent === scene) t.parent = root;
-        });
-        root.scaling.setAll(a.scale);
-        root.position.copyFrom(a.pos);
-        root.rotation.y = a.rotY;
-        a.root = root;
-        var tris = countTris(result.meshes);
+        var tris = await loadAsset(a, texRes);
         loadLog.push(a.name + ': ~' + Math.round(tris).toLocaleString() + ' tris (API ' + a.apiPolys.toLocaleString() + ')');
       } catch (err) {
-        console.error(err);
-        loadLog.push(a.name + ': LOAD FAIL — ' + (err.message || err));
+        console.error(a.id, err);
+        loadLog.push(a.name + ': LOAD FAIL — ' + (err.message || String(err)));
       }
-      done++;
-      setProg(done / ASSETS.length, 'Loaded ' + done + '/' + ASSETS.length);
+      setProg((i + 1) / ASSETS.length, 'Loaded ' + (i + 1) + '/' + ASSETS.length);
     }
-    // frame camera on content
     try {
       var min = new BABYLON.Vector3(1e9, 1e9, 1e9);
       var max = new BABYLON.Vector3(-1e9, -1e9, -1e9);
@@ -210,9 +213,11 @@ a{color:#9cf}
         max = BABYLON.Vector3.Maximize(max, bi.maximumWorld);
       });
       var center = min.add(max).scale(0.5);
-      cam.setTarget(center);
-      var extent = max.subtract(min).length();
-      cam.radius = Math.max(8, Math.min(40, extent * 0.55));
+      if (isFinite(center.x)) {
+        cam.setTarget(center);
+        var extent = max.subtract(min).length();
+        cam.radius = Math.max(8, Math.min(45, extent * 0.55));
+      }
     } catch (e) {}
     setProg(1, 'Ready');
     report();
