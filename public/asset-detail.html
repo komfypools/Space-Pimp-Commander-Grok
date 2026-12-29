@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"/>
+<title>SPC — Poly Haven high-detail assets</title>
+<style>
+html,body{margin:0;height:100%;background:#0a0c10;overflow:hidden;font-family:system-ui,sans-serif;color:#e8eef8}
+#v{width:100%;height:100%;display:block;touch-action:none}
+#hud{position:fixed;left:10px;top:10px;z-index:5;max-width:min(460px,calc(100vw - 20px));background:rgba(8,12,18,.92);border:1px solid rgba(120,160,220,.35);border-radius:10px;padding:10px 12px;font-size:13px;line-height:1.35;backdrop-filter:blur(10px)}
+#hud.collapsed #body{display:none}
+.tag{font-size:11px;color:#8ab4ff;text-transform:uppercase;letter-spacing:.04em}
+h1{margin:4px 0 6px;font-size:16px}
+#stats{color:#a8c8ff;white-space:pre-line;margin:6px 0;font-variant-numeric:tabular-nums}
+button{background:rgba(40,70,140,.55);border:1px solid rgba(120,160,255,.4);color:#eef;border-radius:6px;padding:7px 11px;cursor:pointer;font-size:12px;margin:2px 2px 0 0}
+#t{float:right;width:28px;height:28px;padding:0}
+.hint{color:#7a889c;font-size:12px;margin-top:6px}
+#bar{height:4px;background:#1a2230;border-radius:2px;margin:6px 0;overflow:hidden}
+#bar>i{display:block;height:100%;width:0;background:linear-gradient(90deg,#3a8,#5af)}
+a{color:#9cf}
+</style>
+</head>
+<body>
+<div id="hud">
+  <button type="button" id="t">−</button>
+  <div class="tag">SPC / Grok · preexisting CC0 assets</div>
+  <div id="body">
+    <h1>High-detail Poly Haven scene</h1>
+    <div id="bar"><i id="prog"></i></div>
+    <div id="stats">Loading scanned / authored meshes…</div>
+    <div>
+      <button type="button" id="orbit">Auto-orbit</button>
+      <button type="button" id="tex">1k / 2k textures</button>
+    </div>
+    <p class="hint">Assets: <a href="https://polyhaven.com/a/coastal_cliff_01" target="_blank" rel="noopener">coastal_cliff_01</a> (~866k),
+      <a href="https://polyhaven.com/a/boulder_01" target="_blank" rel="noopener">boulder_01</a> (~124k),
+      <a href="https://polyhaven.com/a/dead_tree_trunk" target="_blank" rel="noopener">dead_tree_trunk</a> (~102k). CC0 · Poly Haven.</p>
+  </div>
+</div>
+<canvas id="v"></canvas>
+<script src="https://cdn.babylonjs.com/babylon.js"></script>
+<script src="https://cdn.babylonjs.com/loaders/babylonjs.loaders.min.js"></script>
+<script>
+(function () {
+  var canvas = document.getElementById('v');
+  var statsEl = document.getElementById('stats');
+  var prog = document.getElementById('prog');
+  var hud = document.getElementById('hud');
+  document.getElementById('t').onclick = function () { hud.classList.toggle('collapsed'); };
+
+  var engine = new BABYLON.Engine(canvas, true, {
+    adaptToDeviceRatio: true,
+    powerPreference: 'high-performance'
+  });
+  var scene = new BABYLON.Scene(engine);
+  scene.clearColor = new BABYLON.Color4(0.04, 0.05, 0.07, 1);
+  scene.fogMode = BABYLON.Scene.FOGMODE_EXP2;
+  scene.fogDensity = 0.008;
+  scene.fogColor = new BABYLON.Color3(0.05, 0.06, 0.08);
+
+  var cam = new BABYLON.ArcRotateCamera('c', 1.1, 1.15, 18, new BABYLON.Vector3(0, 2, 0), scene);
+  cam.attachControl(canvas, true);
+  cam.lowerRadiusLimit = 3;
+  cam.upperRadiusLimit = 80;
+  cam.wheelPrecision = 25;
+  cam.minZ = 0.05;
+
+  var hemi = new BABYLON.HemisphericLight('h', new BABYLON.Vector3(0.2, 1, 0.3), scene);
+  hemi.intensity = 0.45;
+  var sun = new BABYLON.DirectionalLight('s', new BABYLON.Vector3(-0.45, -1, -0.3), scene);
+  sun.position = new BABYLON.Vector3(25, 40, 15);
+  sun.intensity = 1.35;
+  try {
+    scene.environmentIntensity = 0.85;
+  } catch (e) {}
+
+  // Ground
+  var ground = BABYLON.MeshBuilder.CreateGround('g', { width: 80, height: 80 }, scene);
+  var gm = new BABYLON.PBRMaterial('gm', scene);
+  gm.albedoColor = new BABYLON.Color3(0.12, 0.13, 0.11);
+  gm.roughness = 0.95;
+  gm.metallic = 0;
+  ground.material = gm;
+  ground.position.y = -0.5;
+
+  var texRes = '1k';
+  var autoOrbit = false;
+  var frames = 0, lastT = performance.now(), fps = 0;
+  var loadLog = [];
+  var totalTris = 0;
+
+  function setProg(p, msg) {
+    prog.style.width = Math.round(p * 100) + '%';
+    if (msg) statsEl.textContent = msg;
+  }
+
+  function countTris(meshes) {
+    var n = 0;
+    meshes.forEach(function (m) {
+      var ind = m.getIndices();
+      if (ind) n += ind.length / 3;
+    });
+    return n;
+  }
+
+  function report() {
+    var active = scene.meshes.filter(function (m) { return m.isEnabled() && m.getTotalVertices() > 0; });
+    var tris = countTris(active);
+    totalTris = tris;
+    statsEl.textContent =
+      'Engine: Babylon.js + Poly Haven CC0\n' +
+      'Texture pack: ' + texRes + '\n' +
+      'Scene triangles ≈ ' + Math.round(tris).toLocaleString() + '\n' +
+      'Meshes: ' + active.length + '\n' +
+      'FPS ~ ' + fps.toFixed(0) + '\n' +
+      loadLog.join('\n');
+  }
+
+  // Official polycounts from Poly Haven API (mesh density, independent of texture res)
+  var ASSETS = [
+    {
+      id: 'coastal_cliff_01',
+      name: 'Coastal Cliff 01',
+      apiPolys: 865917,
+      // mm scale in source is huge — normalize
+      scale: 0.00008,
+      pos: new BABYLON.Vector3(0, 0, -6),
+      rotY: 0.4
+    },
+    {
+      id: 'boulder_01',
+      name: 'Boulder 01',
+      apiPolys: 123976,
+      scale: 0.004,
+      pos: new BABYLON.Vector3(-4.5, 0.2, 2),
+      rotY: 0.8
+    },
+    {
+      id: 'dead_tree_trunk',
+      name: 'Dead Tree Trunk',
+      apiPolys: 101802,
+      scale: 0.004,
+      pos: new BABYLON.Vector3(5, 0.15, 1.5),
+      rotY: -0.5
+    }
+  ];
+
+  function baseUrl(id, res) {
+    return 'https://dl.polyhaven.org/file/ph-assets/Models/gltf/' + res + '/' + id + '/';
+  }
+  function fileName(id, res) {
+    return id + '_' + res + '.gltf';
+  }
+
+  function clearLoaded() {
+    ASSETS.forEach(function (a) {
+      if (a.root) {
+        a.root.getChildMeshes().forEach(function (m) { m.dispose(false, true); });
+        a.root.dispose();
+        a.root = null;
+      }
+    });
+    loadLog = [];
+  }
+
+  async function loadAll() {
+    clearLoaded();
+    setProg(0.05, 'Fetching Poly Haven glTFs (' + texRes + ')…');
+    var done = 0;
+    for (var i = 0; i < ASSETS.length; i++) {
+      var a = ASSETS[i];
+      setProg((i + 0.2) / ASSETS.length, 'Loading ' + a.name + '…');
+      try {
+        var result = await BABYLON.SceneLoader.ImportMeshAsync(
+          '',
+          baseUrl(a.id, texRes),
+          fileName(a.id, texRes),
+          scene
+        );
+        var root = new BABYLON.TransformNode(a.id + '_root', scene);
+        result.meshes.forEach(function (m) {
+          if (m.parent === null || m.parent === scene) m.parent = root;
+        });
+        // also reparent top-level transform nodes from loader
+        result.transformNodes.forEach(function (t) {
+          if (!t.parent || t.parent === scene) t.parent = root;
+        });
+        root.scaling.setAll(a.scale);
+        root.position.copyFrom(a.pos);
+        root.rotation.y = a.rotY;
+        a.root = root;
+        var tris = countTris(result.meshes);
+        loadLog.push(a.name + ': ~' + Math.round(tris).toLocaleString() + ' tris (API ' + a.apiPolys.toLocaleString() + ')');
+      } catch (err) {
+        console.error(err);
+        loadLog.push(a.name + ': LOAD FAIL — ' + (err.message || err));
+      }
+      done++;
+      setProg(done / ASSETS.length, 'Loaded ' + done + '/' + ASSETS.length);
+    }
+    // frame camera on content
+    try {
+      var min = new BABYLON.Vector3(1e9, 1e9, 1e9);
+      var max = new BABYLON.Vector3(-1e9, -1e9, -1e9);
+      scene.meshes.forEach(function (m) {
+        if (m.name === 'g' || !m.getBoundingInfo) return;
+        m.computeWorldMatrix(true);
+        var bi = m.getBoundingInfo().boundingBox;
+        min = BABYLON.Vector3.Minimize(min, bi.minimumWorld);
+        max = BABYLON.Vector3.Maximize(max, bi.maximumWorld);
+      });
+      var center = min.add(max).scale(0.5);
+      cam.setTarget(center);
+      var extent = max.subtract(min).length();
+      cam.radius = Math.max(8, Math.min(40, extent * 0.55));
+    } catch (e) {}
+    setProg(1, 'Ready');
+    report();
+  }
+
+  loadAll();
+
+  document.getElementById('orbit').onclick = function () { autoOrbit = !autoOrbit; };
+  document.getElementById('tex').onclick = function () {
+    texRes = texRes === '1k' ? '2k' : '1k';
+    loadAll();
+  };
+
+  engine.runRenderLoop(function () {
+    frames++;
+    var now = performance.now();
+    if (now - lastT > 500) {
+      fps = frames * 1000 / (now - lastT);
+      frames = 0;
+      lastT = now;
+      report();
+    }
+    if (autoOrbit) cam.alpha += 0.003;
+    scene.render();
+  });
+  window.addEventListener('resize', function () { engine.resize(); });
+})();
+</script>
+</body>
+</html>
