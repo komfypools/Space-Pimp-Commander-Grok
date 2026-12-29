@@ -7,7 +7,7 @@
 <style>
 html,body{margin:0;height:100%;background:#0a0c10;overflow:hidden;font-family:system-ui,sans-serif;color:#e8eef8}
 #v{width:100%;height:100%;display:block;touch-action:none}
-#hud{position:fixed;left:10px;top:10px;z-index:5;max-width:min(460px,calc(100vw - 20px));background:rgba(8,12,18,.92);border:1px solid rgba(120,160,220,.35);border-radius:10px;padding:10px 12px;font-size:13px;line-height:1.35;backdrop-filter:blur(10px)}
+#hud{position:fixed;left:10px;top:10px;z-index:5;max-width:min(480px,calc(100vw - 20px));background:rgba(8,12,18,.92);border:1px solid rgba(120,160,220,.35);border-radius:10px;padding:10px 12px;font-size:13px;line-height:1.35;backdrop-filter:blur(10px)}
 #hud.collapsed #body{display:none}
 .tag{font-size:11px;color:#8ab4ff;text-transform:uppercase;letter-spacing:.04em}
 h1{margin:4px 0 6px;font-size:16px}
@@ -35,7 +35,7 @@ a{color:#9cf}
     <p class="hint">Assets: <a href="https://polyhaven.com/a/coastal_cliff_01" target="_blank" rel="noopener">coastal_cliff_01</a> (~866k),
       <a href="https://polyhaven.com/a/boulder_01" target="_blank" rel="noopener">boulder_01</a> (~124k),
       <a href="https://polyhaven.com/a/dead_tree_trunk" target="_blank" rel="noopener">dead_tree_trunk</a> (~102k). CC0 · Poly Haven.
-      Loader rewrites texture URIs via the official files API (jpg lives under Models/jpg/, not next to the glTF).</p>
+      All bin + texture files are fetched and remapped to blob: URLs (no relative CDN paths).</p>
   </div>
 </div>
 <canvas id="v"></canvas>
@@ -43,7 +43,6 @@ a{color:#9cf}
 <script src="https://cdn.babylonjs.com/loaders/babylonjs.loaders.min.js"></script>
 <script>
 (function () {
-  var UA = 'SpacePimpCommander-Grok/1.0 (https://github.com/komfypools/Space-Pimp-Commander-Grok; high-detail asset showcase)';
   var canvas = document.getElementById('v');
   var statsEl = document.getElementById('stats');
   var prog = document.getElementById('prog');
@@ -68,10 +67,10 @@ a{color:#9cf}
   cam.minZ = 0.05;
 
   var hemi = new BABYLON.HemisphericLight('h', new BABYLON.Vector3(0.2, 1, 0.3), scene);
-  hemi.intensity = 0.5;
+  hemi.intensity = 0.55;
   var sun = new BABYLON.DirectionalLight('s', new BABYLON.Vector3(-0.45, -1, -0.3), scene);
   sun.position = new BABYLON.Vector3(25, 40, 15);
-  sun.intensity = 1.4;
+  sun.intensity = 1.45;
 
   var ground = BABYLON.MeshBuilder.CreateGround('g', { width: 80, height: 80 }, scene);
   var gm = new BABYLON.PBRMaterial('gm', scene);
@@ -94,7 +93,7 @@ a{color:#9cf}
   ];
 
   function setProg(p, msg) {
-    prog.style.width = Math.round(p * 100) + '%';
+    prog.style.width = Math.round(Math.min(1, p) * 100) + '%';
     if (msg) statsEl.textContent = msg;
   }
 
@@ -132,75 +131,92 @@ a{color:#9cf}
   }
 
   async function fetchJson(url) {
-    var r = await fetch(url, { headers: { 'User-Agent': UA } });
-    if (!r.ok) throw new Error('HTTP ' + r.status + ' ' + url);
+    var r = await fetch(url);
+    if (!r.ok) throw new Error('HTTP ' + r.status + ' for ' + url);
     return r.json();
   }
 
-  async function loadAsset(a, res) {
-    // 1) files API → include map with absolute texture + bin URLs
-    var files = await fetchJson('https://api.polyhaven.com/files/' + a.id);
-    var entry = files.gltf && files.gltf[res] && files.gltf[res].gltf;
-    if (!entry || !entry.url) throw new Error('No gltf entry for ' + res);
-    var includes = entry.include || {};
+  async function fetchBlob(url) {
+    var r = await fetch(url);
+    if (!r.ok) throw new Error('HTTP ' + r.status + ' for ' + url);
+    return r.blob();
+  }
 
-    // 2) load glTF JSON and rewrite relative URIs to absolute include URLs
-    var gltf = await fetchJson(entry.url);
+  async function loadAsset(a, res, progressBase, progressSpan) {
+    var files = await fetchJson('https://api.polyhaven.com/files/' + a.id);
+    var pack = files.gltf && files.gltf[res];
+    if (!pack || !pack.gltf || !pack.gltf.url) throw new Error('No glTF pack for ' + a.id + ' @ ' + res);
+    var includes = pack.gltf.include || {};
+    var keys = Object.keys(includes);
+    if (!keys.length) throw new Error('Empty include map for ' + a.id);
+
+    setProg(progressBase + progressSpan * 0.1, a.name + ': packing ' + keys.length + ' files…');
+
+    // Download every include (bin + textures) to blob: URLs
+    var uriMap = Object.create(null);
+    for (var i = 0; i < keys.length; i++) {
+      var rel = keys[i];
+      var meta = includes[rel];
+      if (!meta || !meta.url) continue;
+      var blob = await fetchBlob(meta.url);
+      var u = URL.createObjectURL(blob);
+      objectUrls.push(u);
+      uriMap[rel] = u;
+      // also map basename
+      uriMap[rel.split('/').pop()] = u;
+      setProg(
+        progressBase + progressSpan * (0.1 + 0.7 * ((i + 1) / keys.length)),
+        a.name + ': fetched ' + (i + 1) + '/' + keys.length
+      );
+    }
+
+    var gltf = await fetchJson(pack.gltf.url);
     function mapUri(uri) {
       if (!uri) return uri;
-      if (/^https?:\/\//i.test(uri)) return uri;
-      if (includes[uri] && includes[uri].url) return includes[uri].url;
-      // basename fallback
+      if (uriMap[uri]) return uriMap[uri];
       var base = uri.split('/').pop();
-      for (var k in includes) {
-        if (k === base || k.endsWith('/' + base) || k.split('/').pop() === base) {
-          return includes[k].url;
-        }
-      }
-      return uri;
+      if (uriMap[base]) return uriMap[base];
+      throw new Error('No blob for URI ' + uri);
     }
-    if (gltf.buffers) {
-      gltf.buffers.forEach(function (b) { if (b.uri) b.uri = mapUri(b.uri); });
-    }
-    if (gltf.images) {
-      gltf.images.forEach(function (im) { if (im.uri) im.uri = mapUri(im.uri); });
-    }
+    (gltf.buffers || []).forEach(function (b) { if (b.uri) b.uri = mapUri(b.uri); });
+    (gltf.images || []).forEach(function (im) { if (im.uri) im.uri = mapUri(im.uri); });
 
-    // 3) load rewritten glTF from blob URL
-    var blob = new Blob([JSON.stringify(gltf)], { type: 'model/gltf+json' });
-    var objUrl = URL.createObjectURL(blob);
-    objectUrls.push(objUrl);
+    var file = new File([JSON.stringify(gltf)], a.id + '.gltf', { type: 'model/gltf+json' });
+    var gltfUrl = URL.createObjectURL(file);
+    objectUrls.push(gltfUrl);
 
-    var result = await BABYLON.SceneLoader.ImportMeshAsync('', '', objUrl, scene, undefined, '.gltf');
+    setProg(progressBase + progressSpan * 0.9, a.name + ': importing mesh…');
+    var result = await BABYLON.SceneLoader.ImportMeshAsync('', '', gltfUrl, scene, null, '.gltf');
+
     var root = new BABYLON.TransformNode(a.id + '_root', scene);
     result.meshes.forEach(function (m) {
       if (!m.parent || m.parent === scene) m.parent = root;
     });
-    result.transformNodes.forEach(function (t) {
+    (result.transformNodes || []).forEach(function (t) {
       if (!t.parent || t.parent === scene) t.parent = root;
     });
     root.scaling.setAll(a.scale);
     root.position.copyFrom(a.pos);
     root.rotation.y = a.rotY;
     a.root = root;
-    var tris = countTris(result.meshes);
-    return tris;
+    return countTris(result.meshes);
   }
 
   async function loadAll() {
     clearLoaded();
-    setProg(0.05, 'Fetching Poly Haven files API…');
+    setProg(0.02, 'Starting Poly Haven fetch…');
     for (var i = 0; i < ASSETS.length; i++) {
       var a = ASSETS[i];
-      setProg((i + 0.15) / ASSETS.length, 'Loading ' + a.name + ' (' + texRes + ')…');
+      var base = i / ASSETS.length;
+      var span = 1 / ASSETS.length;
       try {
-        var tris = await loadAsset(a, texRes);
+        var tris = await loadAsset(a, texRes, base, span);
         loadLog.push(a.name + ': ~' + Math.round(tris).toLocaleString() + ' tris (API ' + a.apiPolys.toLocaleString() + ')');
       } catch (err) {
         console.error(a.id, err);
-        loadLog.push(a.name + ': LOAD FAIL — ' + (err.message || String(err)));
+        loadLog.push(a.name + ': LOAD FAIL — ' + (err && err.message ? err.message : String(err)));
       }
-      setProg((i + 1) / ASSETS.length, 'Loaded ' + (i + 1) + '/' + ASSETS.length);
+      report();
     }
     try {
       var min = new BABYLON.Vector3(1e9, 1e9, 1e9);
